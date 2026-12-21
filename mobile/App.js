@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
+  Image,
   ScrollView,
   View,
   StatusBar,
@@ -24,6 +25,7 @@ import {
   Swords,
 } from "lucide-react-native";
 import { useFonts } from "expo-font";
+import * as SplashScreen from "expo-splash-screen";
 import {
   BarlowCondensed_600SemiBold,
   BarlowCondensed_700Bold,
@@ -62,6 +64,9 @@ import {
 import Game from "./src/Game";
 import Stats from "./src/Stats";
 import Chat from "./src/Chat";
+
+const logo = require("./assets/courtlens-mark.png");
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const empty = {
   player: "",
@@ -456,7 +461,7 @@ function initial() {
 }
 
 export default function App() {
-  useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     BarlowCondensed_600SemiBold,
     BarlowCondensed_700Bold,
     BarlowCondensed_800ExtraBold,
@@ -465,6 +470,9 @@ export default function App() {
     Barlow_600SemiBold,
     Barlow_700Bold,
   });
+  useEffect(() => {
+    if (fontsLoaded || fontError) SplashScreen.hide();
+  }, [fontsLoaded, fontError]);
 
   const [stored] = useState(initial);
   const [tab, select] = useState("Board"),
@@ -476,16 +484,9 @@ export default function App() {
     [error, fail] = useState(""),
     [day, date] = useState(today);
   const [storageError, warn] = useState(stored.failed);
-  const [apiUrl, setApiUrl] = useState(
-    stored.apiUrl !== undefined
-      ? stored.apiUrl
-      : process.env.EXPO_PUBLIC_API_URL || "",
-  );
-  const [apiDraft, setApiDraft] = useState(
-    stored.apiUrl !== undefined
-      ? stored.apiUrl
-      : process.env.EXPO_PUBLIC_API_URL || "",
-  );
+  const defaultApiUrl = (process.env.EXPO_PUBLIC_API_URL || "").trim();
+  const [apiUrl, setApiUrl] = useState(stored.apiUrl || defaultApiUrl);
+  const [apiDraft, setApiDraft] = useState(stored.apiUrl || defaultApiUrl);
   const [apiNotice, setApiNotice] = useState("");
   const [chatContext, setChatContext] = useState(null);
   const scroll = useRef();
@@ -582,27 +583,20 @@ export default function App() {
             >
               <View
                 style={{
-                  backgroundColor: colors.accentMuted,
+                  backgroundColor: colors.surface,
                   borderColor: colors.borderAccent,
                   borderWidth: 1,
                   borderRadius: 11,
-                  padding: 8,
-                  flexDirection: "row",
-                  alignItems: "flex-end",
-                  gap: 3,
+                  padding: 4,
                 }}
               >
-                {[8, 14, 19].map((h) => (
-                  <View
-                    key={h}
-                    style={{
-                      height: h,
-                      width: 4,
-                      backgroundColor: colors.accent,
-                      borderRadius: 3,
-                    }}
-                  />
-                ))}
+                <Image
+                  source={logo}
+                  accessible={false}
+                  resizeMode="contain"
+                  fadeDuration={0}
+                  style={{ width: 28, height: 28 }}
+                />
               </View>
               <T
                 display

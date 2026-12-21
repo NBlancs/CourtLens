@@ -98,12 +98,15 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
 
   const configSrc = read("app.config.js");
   assert.match(configSrc, /userInterfaceStyle:\s*"dark"/);
-  assert.match(configSrc, /backgroundColor:\s*"#0A0C09"/);
-  assert.match(configSrc, /version:\s*"1\.2\.0"/);
+  assert.equal(require("../app.config").backgroundColor, "#0A0C09");
+  assert.match(configSrc, /version:\s*"1\.2\.1"/);
+  assert.equal(require("../app.config").android.versionCode, 4);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.2.0");
+  assert.equal(pkg.version, "1.2.1");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "1.2.0");
+  assert.equal(APP_VERSION, "1.2.1");
+  assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
+  assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });
 
 test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show upcoming predictions, and fix Chat", () => {
@@ -159,4 +162,44 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
   assert.match(appSrc, /checkGitHubRelease/);
   assert.match(appSrc, /Download APK/);
   assert.match(appSrc, /Backend Server/);
+});
+
+test("CourtLens uses its logo in the header and holds splash until fonts settle", () => {
+  const source = read("App.js");
+  assert.ok(source.includes('require("./assets/courtlens-mark.png")'));
+  assert.ok(!source.includes("[8, 14, 19]"));
+  assert.match(source, /preventAutoHideAsync/);
+  assert.match(source, /fontsLoaded \|\| fontError/);
+  assert.match(source, /SplashScreen\.hide/);
+});
+
+test("launcher and splash use brand assets with mask-safe padding", () => {
+  const config = require("../app.config");
+  const { colors } = require("../src/theme");
+  const { PNG } = require("pngjs");
+  const adaptive = config.android.adaptiveIcon;
+  const splash = config.plugins.find(([name]) => name === "expo-splash-screen")[1];
+  assert.equal(splash.backgroundColor, colors.canvas);
+  assert.equal(adaptive.backgroundColor, colors.canvas);
+  assert.equal(splash.image, "./assets/courtlens-mark.png");
+  for (const file of [config.icon, adaptive.foregroundImage, splash.image]) {
+    const bytes = fs.readFileSync(path.join(mobileDir, file));
+    const { width, height, data } = PNG.sync.read(bytes);
+    assert.equal(width, 1024);
+    assert.equal(height, width);
+    const opaque = file === config.icon;
+    assert.deepEqual([...data.subarray(0, 4)], opaque ? [10, 12, 9, 255] : [0, 0, 0, 0]);
+    let area = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (opaque && data[i + 3] !== 255) assert.fail("Launcher has alpha");
+      if (data[i + 1] !== 179 || data[i + 3] !== 255) continue;
+      area++;
+      if (file === adaptive.foregroundImage) {
+        const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+        if (Math.hypot(x - 511.5, y - 511.5) > width * 33 / 108)
+          assert.fail("Foreground extends beyond adaptive icon safe zone");
+      }
+    }
+    assert.ok(area > 120000);
+  }
 });

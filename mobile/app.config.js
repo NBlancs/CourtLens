@@ -1,3 +1,4 @@
+const { colors } = require("./src/theme");
 const projectId = process.env.EAS_PROJECT_ID;
 const cert = process.env.COURTLENS_CERT;
 if (projectId && !cert)
@@ -5,11 +6,28 @@ if (projectId && !cert)
 module.exports = {
   name: "CourtLens",
   slug: "courtlens",
-  version: "1.2.0",
+  version: "1.2.1",
   orientation: "portrait",
   userInterfaceStyle: "dark",
-  backgroundColor: "#0A0C09",
-  android: { package: "com.courtlens.mobile", versionCode: 3 },
+  backgroundColor: colors.canvas,
+  icon: "./assets/courtlens-icon.png",
+  plugins: [
+    ["expo-splash-screen", {
+      image: "./assets/courtlens-mark.png",
+      imageWidth: 144,
+      resizeMode: "contain",
+      backgroundColor: colors.canvas,
+    }],
+  ],
+  android: {
+    package: "com.courtlens.mobile",
+    versionCode: 4,
+    adaptiveIcon: {
+      foregroundImage: "./assets/courtlens-adaptive.png",
+      monochromeImage: "./assets/courtlens-adaptive.png",
+      backgroundColor: colors.canvas,
+    },
+  },
   ios: { bundleIdentifier: "com.courtlens.mobile" },
   runtimeVersion: { policy: "fingerprint" },
   updates: projectId

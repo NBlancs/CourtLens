@@ -1,9 +1,10 @@
 {
   "name": "courtlens",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "main": "index.js",
   "scripts": {
+    "brand": "node scripts/brand.js",
     "start": "node node_modules/expo/bin/cli start",
     "android": "node node_modules/expo/bin/cli start --android",
     "web": "node node_modules/expo/bin/cli start --web",
@@ -16,6 +17,7 @@
     "expo-constants": "~57.0.10",
     "expo-file-system": "~57.0.2",
     "expo-font": "~57.0.1",
+    "expo-splash-screen": "~57.0.6",
     "expo-updates": "~57.0.13",
     "lucide-react-native": "^1.94.0",
     "react": "19.2.3",
@@ -26,6 +28,8 @@
     "react-native-web": "~0.21.2"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2"
+    "@babel/core": "^7.25.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "pngjs": "^7.0.0"
   }
 }
