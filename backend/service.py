@@ -1,5 +1,6 @@
 """Local development bridge. Keep paid provider credentials on the computer."""
 import json
+import os
 import secrets
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -7,7 +8,7 @@ import app
 
 sessions = {}
 pairing = secrets.token_urlsafe(9)
-PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule')
+PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule', 'matchup')
 
 
 def team_ids():
@@ -30,6 +31,9 @@ def handle(action, body, now, sessions=sessions):
         return app.player_detail(body['player_id'], season)
     if action == 'schedule':
         return app.league_schedule()
+    if action == 'matchup':
+        season = body.get('season') or app.current_season(now)
+        return app.matchup_preview(body['home_id'], body['away_id'], season)
     if action == 'chat':
         return app.chat(body.get('message', ''), history=body.get('history'),
                         context=body.get('context'), search=bool(body.get('search')))
@@ -80,7 +84,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         action = self.path[1:]
-        if action not in PUBLIC_ACTIONS and not secrets.compare_digest(
+        require_auth = os.getenv('REQUIRE_ACCESS_TOKEN', '').strip().lower() in ('1', 'true', 'yes')
+        if require_auth and action not in PUBLIC_ACTIONS and not secrets.compare_digest(
                 self.headers.get('Authorization','').encode(), ('Bearer '+pairing).encode()):
             return self.reply(401, dict(error='Check pairing code'))
         try:

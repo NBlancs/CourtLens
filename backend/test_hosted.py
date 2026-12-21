@@ -30,9 +30,10 @@ class Hosted(unittest.TestCase):
             ['http://localhost:8081', 'https://courtlens.vercel.app'],
         )
         self.assertEqual(main.parse_origins(''), [])
-        self.assertEqual(self.client.post('/stats',json={}).status_code, 401)
-        with patch.dict(os.environ, COURTLENS_ACCESS_TOKEN=''):
-            self.assertEqual(self.client.post('/stats',json={},headers=self.headers).status_code,503)
+        with patch.dict(os.environ, REQUIRE_ACCESS_TOKEN='true'):
+            self.assertEqual(self.client.post('/stats', json={}).status_code, 401)
+            with patch.dict(os.environ, COURTLENS_ACCESS_TOKEN=''):
+                self.assertEqual(self.client.post('/stats', json={}, headers=self.headers).status_code, 503)
 
     def test_store_connect_uses_certifi_and_verify_full(self):
         fake_psycopg = types.SimpleNamespace(connect=MagicMock(return_value='conn'))
@@ -188,7 +189,11 @@ class Hosted(unittest.TestCase):
         })
         res = app.chat(
             'Any Celtics injuries?',
-            history=[{'role': 'user', 'content': 'Hi'}, {'role': 'assistant', 'content': 'Hello'}],
+            history=[
+                {'role': 'user', 'content': 'Hi'},
+                {'role': 'user', 'content': 'Follow up before reply'},
+                {'role': 'assistant', 'content': 'Hello'},
+            ],
             context={'player': 'Jayson Tatum'},
             search=True,
         )
@@ -197,7 +202,7 @@ class Hosted(unittest.TestCase):
         payload = json.loads(req.data)
         self.assertIn('system', payload)
         self.assertEqual(payload['tools'][0]['type'], 'deepseek_web_search')
-        self.assertEqual(len(payload['messages']), 3)
+        self.assertEqual([m['role'] for m in payload['messages']], ['user', 'assistant', 'user'])
         self.assertEqual(res['reply'], 'Check official lineups.')
         self.assertEqual(res['citations'], ['https://www.nba.com/news/injury'])
         self.assertTrue(res['searched'])
@@ -221,19 +226,79 @@ class Hosted(unittest.TestCase):
             r = self.client.post('/schedule', json={})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()['season'], '2026-27')
+        with patch('app.matchup_preview', return_value={'season': '2026-27', 'home': {}, 'away': {}, 'prediction': {'predictedWinner': {'tricode': 'BOS'}}}):
+            r = self.client.post('/matchup', json={'home_id': 1, 'away_id': 2})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()['prediction']['predictedWinner']['tricode'], 'BOS')
         with patch('app.chat', return_value={'reply': 'Answer', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
-            r = self.client.post('/chat', headers=self.headers, json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'search': False})
+            r = self.client.post('/chat', json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'context': {'note': 'x' * 5000}, 'search': False})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()['reply'], 'Answer')
-        self.assertEqual(self.client.post('/chat', json={'message': 'Hi'}).status_code, 401)
-        self.assertEqual(self.client.post('/stats', json={}).status_code, 401)
-        self.assertEqual(self.client.post('/chat', headers=self.headers, json={'message': 'x' * 2001}).status_code, 400)
+        with patch.dict(os.environ, REQUIRE_ACCESS_TOKEN='true'):
+            self.assertEqual(self.client.post('/chat', json={'message': 'Hi'}).status_code, 401)
+            self.assertEqual(self.client.post('/stats', json={}).status_code, 401)
+        self.assertEqual(self.client.post('/chat', json={'message': 'x' * 2001}).status_code, 400)
         with patch('main.reserve', return_value=False):
             self.assertEqual(self.client.post('/teams', json={'season': '2026-27'}).status_code, 429)
+        with patch('main.reserve', side_effect=OSError('port 5432 blocked')), \
+             patch('app.league_schedule', return_value={'date': '2026-12-21', 'season': '2026-27', 'games': []}):
+            self.assertEqual(self.client.post('/schedule', json={}).status_code, 200)
 
     def test_current_season_and_league_schedule(self):
         self.assertEqual(app.current_season(datetime(2026, 12, 21, tzinfo=timezone.utc)), '2026-27')
         self.assertEqual(app.current_season(datetime(2026, 4, 10, tzinfo=timezone.utc)), '2025-26')
+        now = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+        sched_rows = [
+            {
+                'gameId': '0022600410',
+                'gameDate': '12/21/2026 00:00:00',
+                'gameStatusText': '7:30 pm ET',
+                'gameDateTimeUTC': '2026-12-22T00:30:00Z',
+                'arenaName': 'TD Garden',
+                'awayTeam_teamId': 1610612752,
+                'awayTeam_teamTricode': 'NYK',
+                'awayTeam_teamName': 'Knicks',
+                'awayTeam_wins': 18,
+                'awayTeam_losses': 10,
+                'awayTeam_score': 0,
+                'homeTeam_teamId': 1610612738,
+                'homeTeam_teamTricode': 'BOS',
+                'homeTeam_teamName': 'Celtics',
+                'homeTeam_wins': 21,
+                'homeTeam_losses': 7,
+                'homeTeam_score': 0,
+            },
+            {
+                'gameId': '0022600100',
+                'gameDate': '11/10/2026 00:00:00',
+                'gameStatusText': 'Final',
+                'gameDateTimeUTC': '2026-11-11T00:30:00Z',
+                'arenaName': 'Old Arena',
+                'awayTeam_teamId': 1,
+                'awayTeam_teamTricode': 'ATL',
+                'awayTeam_teamName': 'Hawks',
+                'awayTeam_wins': 5,
+                'awayTeam_losses': 5,
+                'awayTeam_score': 100,
+                'homeTeam_teamId': 2,
+                'homeTeam_teamTricode': 'MIA',
+                'homeTeam_teamName': 'Heat',
+                'homeTeam_wins': 6,
+                'homeTeam_losses': 4,
+                'homeTeam_score': 105,
+            },
+        ]
+        with patch('nba_api.stats.endpoints.scheduleleaguev2.ScheduleLeagueV2') as sl, \
+             patch('nba_api.live.nba.endpoints.scoreboard.ScoreBoard') as sb:
+            sl.return_value.get_normalized_dict.return_value = {'SeasonGames': sched_rows}
+            sb.return_value.get_dict.return_value = {'scoreboard': {'gameDate': '2026-12-21', 'games': []}}
+            sched = app.league_schedule(now=now)
+        self.assertEqual(len(sched['games']), 1)
+        self.assertEqual(sched['games'][0]['away']['tricode'], 'NYK')
+        self.assertEqual(sched['games'][0]['home']['tricode'], 'BOS')
+        self.assertEqual(sched['games'][0]['arena'], 'TD Garden')
+        self.assertTrue(sched['games'][0]['isUpcoming'])
+
         sb_payload = {
             'scoreboard': {
                 'gameDate': '2026-12-21',
@@ -248,11 +313,37 @@ class Hosted(unittest.TestCase):
                 ],
             }
         }
-        with patch('nba_api.live.nba.endpoints.scoreboard.ScoreBoard') as sb:
+        with patch('nba_api.stats.endpoints.scheduleleaguev2.ScheduleLeagueV2', side_effect=RuntimeError('timeout')), \
+             patch('nba_api.live.nba.endpoints.scoreboard.ScoreBoard') as sb:
             sb.return_value.get_dict.return_value = sb_payload
-            sched = app.league_schedule()
-        self.assertEqual(sched['date'], '2026-12-21')
-        self.assertEqual(len(sched['games']), 1)
-        self.assertEqual(sched['games'][0]['away']['tricode'], 'NYK')
-        self.assertEqual(sched['games'][0]['home']['tricode'], 'BOS')
-        self.assertEqual(sched['games'][0]['status'], '7:30 pm ET')
+            fallback = app.league_schedule(now=now)
+        self.assertEqual(len(fallback['games']), 1)
+        self.assertEqual(fallback['games'][0]['home']['tricode'], 'BOS')
+
+    def test_matchup_prediction_and_preview(self):
+        home_t = {'TEAM_ID': 1, 'TEAM_NAME': 'Boston Celtics', 'TEAM_ABBREVIATION': 'BOS', 'GP': 28, 'W': 22, 'L': 6, 'W_PCT': 0.786, 'PTS': 120.5, 'REB': 45.5, 'AST': 27.0, 'TOV': 11.5, 'FG_PCT': 0.485, 'FG3_PCT': 0.382, 'PLUS_MINUS': 9.4}
+        away_t = {'TEAM_ID': 2, 'TEAM_NAME': 'Charlotte Hornets', 'TEAM_ABBREVIATION': 'CHA', 'GP': 28, 'W': 9, 'L': 19, 'W_PCT': 0.321, 'PTS': 108.2, 'REB': 42.0, 'AST': 23.0, 'TOV': 15.0, 'FG_PCT': 0.442, 'FG3_PCT': 0.340, 'PLUS_MINUS': -5.8}
+        home_p = [{'PLAYER_ID': 101, 'PLAYER_NAME': 'Jaylen Brown', 'TEAM_ID': 1, 'GP': 27, 'MIN': 35.0, 'PTS': 28.5, 'REB': 6.0, 'AST': 5.0}]
+        away_p = [{'PLAYER_ID': 201, 'PLAYER_NAME': 'LaMelo Ball', 'TEAM_ID': 2, 'GP': 25, 'MIN': 33.0, 'PTS': 24.0, 'REB': 5.0, 'AST': 7.5}]
+        pred = app.compute_matchup_prediction(home_t, away_t, home_p, away_p)
+        self.assertEqual(pred['predictedWinner']['tricode'], 'BOS')
+        self.assertGreater(pred['homeEdgePct'], 60)
+        self.assertEqual(pred['homeEdgePct'] + pred['awayEdgePct'], 100)
+        self.assertEqual(len(pred['criteria']), 5)
+        self.assertIn('methodology', pred)
+
+        static = [{'id': 1, 'abbreviation': 'BOS'}, {'id': 2, 'abbreviation': 'CHA'}]
+        raw_teams = [home_t, away_t]
+        raw_players = home_p + away_p
+        with patch('nba_api.stats.static.teams.get_teams', return_value=static), \
+             patch('nba_api.stats.endpoints.leaguedashteamstats.LeagueDashTeamStats') as te, \
+             patch('nba_api.stats.endpoints.leaguedashplayerstats.LeagueDashPlayerStats') as pe, \
+             patch('nba_api.stats.endpoints.commonteamroster.CommonTeamRoster', side_effect=RuntimeError('skip')):
+            te.return_value.get_normalized_dict.return_value = {'LeagueDashTeamStats': raw_teams}
+            pe.return_value.get_normalized_dict.return_value = {'LeagueDashPlayerStats': raw_players}
+            preview = app.matchup_preview(1, 2, '2026-27')
+        self.assertEqual(preview['home']['team']['TEAM_ABBREVIATION'], 'BOS')
+        self.assertEqual(preview['away']['players'][0]['PLAYER_NAME'], 'LaMelo Ball')
+        self.assertEqual(preview['prediction']['predictedWinner']['tricode'], 'BOS')
+        with self.assertRaises(ValueError):
+            app.matchup_preview(1, 1, '2026-27')

@@ -3,6 +3,7 @@ import { View, Pressable } from "react-native";
 import {
   Calendar,
   ChevronRight,
+  MapPin,
   RefreshCw,
   Search,
   Trophy,
@@ -21,30 +22,39 @@ import {
 } from "./ui";
 import { apiBase } from "./api";
 import PlayerProfile from "./PlayerProfile";
-
-const base = apiBase(process.env.EXPO_PUBLIC_API_URL);
-const hosted = base.startsWith("https://");
+import MatchupView from "./MatchupView";
 
 function formatTip(tipUtc, status) {
-  if (status) return status;
-  if (!tipUtc) return "Scheduled";
+  if (!tipUtc) return status || "Scheduled";
   try {
-    return new Date(tipUtc).toLocaleTimeString([], {
+    const d = new Date(tipUtc);
+    const day = d.toLocaleDateString([], { month: "short", day: "numeric" });
+    const time = d.toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
     });
+    return status && !String(status).toLowerCase().includes("et")
+      ? `${day} · ${status}`
+      : `${day} · ${time}`;
   } catch {
-    return tipUtc;
+    return status || tipUtc;
   }
 }
 
-export default function Stats({ onPrefillProp, onAskPlayer }) {
-  const [view, setView] = useState("Schedule");
+export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
+  const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
+  const hosted = base.startsWith("https://");
+
+  const [view, setView] = useState("Upcoming");
   const [season, setSeason] = useState("2026-27");
   const [scheduleDate, setScheduleDate] = useState("");
   const [games, setGames] = useState([]);
   const [query, setQuery] = useState("");
   const [teams, setTeams] = useState([]);
+
+  const [activeGame, setActiveGame] = useState(null);
+  const [matchup, setMatchup] = useState(null);
+
   const [selectedTeam, setSelectedTeam] = useState(null);
   const [players, setPlayers] = useState([]);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
@@ -54,7 +64,7 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
 
   async function post(action, payload) {
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 30000);
+    const timer = setTimeout(() => abort.abort(), 35000);
     try {
       const response = await fetch(base + "/" + action, {
         method: "POST",
@@ -64,7 +74,13 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
         },
         body: JSON.stringify(payload),
       });
-      const data = await response.json();
+      const raw = await response.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: raw || "Unexpected response from stats server." };
+      }
       if (!response.ok) {
         throw new Error(data.error || "Unable to reach CourtLens stats API.");
       }
@@ -108,12 +124,38 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
 
   useEffect(() => {
     refreshAll();
-  }, []);
+  }, [base]);
+
+  async function openMatchup(game) {
+    setActiveGame(game);
+    setMatchup(null);
+    setSelectedPlayer(null);
+    setDetail(null);
+    setBusy("matchup");
+    setError("");
+    try {
+      const homeObj = teams.find((t) => t.TEAM_ABBREVIATION === game.home.tricode);
+      const awayObj = teams.find((t) => t.TEAM_ABBREVIATION === game.away.tricode);
+      const homeId = game.home.teamId || homeObj?.TEAM_ID;
+      const awayId = game.away.teamId || awayObj?.TEAM_ID;
+      const data = await post("matchup", {
+        home_id: homeId,
+        away_id: awayId,
+      });
+      setMatchup(data);
+    } catch (e) {
+      setError(e.message || "Unable to load matchup preview and prediction.");
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function selectTeam(team) {
     const resolved =
-      teams.find((t) => t.TEAM_ID === team.TEAM_ID || t.TEAM_ABBREVIATION === team.tricode) ||
-      {
+      teams.find(
+        (t) =>
+          t.TEAM_ID === team.TEAM_ID || t.TEAM_ABBREVIATION === team.tricode,
+      ) || {
         TEAM_ID: team.teamId || team.TEAM_ID,
         TEAM_NAME: team.name || team.TEAM_NAME || team.tricode,
         TEAM_ABBREVIATION: team.tricode || team.TEAM_ABBREVIATION,
@@ -151,6 +193,56 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
     } finally {
       setBusy("");
     }
+  }
+
+  const handleAsk = onAskPlayer
+    ? (ctx) => {
+        const p = ctx?.data?.player;
+        const l7 = ctx?.data?.l7?.l7_avg;
+        const compact = p
+          ? {
+              label: ctx.label,
+              data: {
+                player: p.PLAYER_NAME,
+                team: ctx.data.team,
+                pos: p.POSITION,
+                gp: p.GP,
+                min: p.MIN,
+                pts: p.PTS,
+                reb: p.REB,
+                ast: p.AST,
+                fg_pct: p.FG_PCT,
+                fg3_pct: p.FG3_PCT,
+                l7_avg: l7,
+              },
+            }
+          : ctx;
+        onAskPlayer(compact);
+      }
+    : undefined;
+
+  if (activeGame) {
+    return (
+      <MatchupView
+        game={activeGame}
+        matchup={matchup}
+        loading={busy === "matchup"}
+        error={error}
+        onClose={() => {
+          setActiveGame(null);
+          setMatchup(null);
+          setSelectedPlayer(null);
+          setDetail(null);
+          setError("");
+        }}
+        selectedPlayer={selectedPlayer}
+        onSelectPlayer={(p) => selectPlayer(p)}
+        detail={detail}
+        loadingPlayer={busy === "player"}
+        onPrefillProp={onPrefillProp}
+        onAskPlayer={handleAsk}
+      />
+    );
   }
 
   const q = query.trim().toLowerCase();
@@ -207,15 +299,15 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
           </Button>
         </View>
         <T display bold size={22} color={colors.textPrimary}>
-          Match Schedule & NBA Stats
+          Upcoming Matches & NBA Stats
         </T>
         <T size={13} color={colors.textSecondary}>
-          Live {season} scoreboard & season averages. Tap any matchup team or
-          player for full stats and recent games.
+          Tap any upcoming game to inspect players playing, full stats, and the
+          match winner prediction & methodology.
         </T>
         <Choice
           variant="segmented"
-          items={["Schedule", "Teams"]}
+          items={["Upcoming", "Teams"]}
           value={view}
           set={setView}
         />
@@ -241,11 +333,11 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
           detail={detail}
           loading={busy === "player"}
           onPrefillProp={onPrefillProp}
-          onAskPlayer={onAskPlayer}
+          onAskPlayer={handleAsk}
         />
       )}
 
-      {selectedTeam && (
+      {selectedTeam && view === "Teams" && (
         <Card>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <T display bold size={19} color={colors.textPrimary}>
@@ -312,13 +404,13 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
         </Card>
       )}
 
-      {view === "Schedule" && (
+      {view === "Upcoming" && (
         <Card>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Calendar size={16} color={colors.accent} />
               <T display bold size={18} color={colors.textPrimary}>
-                NBA Slate ({visibleGames.length})
+                Upcoming Matches ({visibleGames.length})
               </T>
             </View>
             {!!scheduleDate && (
@@ -328,11 +420,11 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
             )}
           </View>
           {busy === "loading" && games.length === 0 && (
-            <Callout tone="push">Fetching today’s NBA schedule…</Callout>
+            <Callout tone="push">Fetching upcoming NBA schedule…</Callout>
           )}
           {!busy && visibleGames.length === 0 && (
             <Callout tone="warn">
-              No scheduled games found for this slate. Switch to Teams to browse
+              No upcoming games found in this window. Switch to Teams to browse
               all {season} rosters.
             </Callout>
           )}
@@ -343,25 +435,28 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
                 .includes("final");
               const hasScore = g.away.score > 0 || g.home.score > 0;
               return (
-                <View
+                <Pressable
                   key={g.gameId || `${g.away.tricode}-${g.home.tricode}`}
-                  style={{
+                  accessibilityRole="button"
+                  onPress={() => openMatchup(g)}
+                  style={({ pressed }) => ({
                     backgroundColor: colors.surfaceElevated,
                     borderRadius: radii.tile,
                     borderWidth: 1,
                     borderColor: colors.borderSubtle,
                     padding: 12,
-                    gap: 10,
-                  }}
+                    gap: 8,
+                    opacity: pressed ? 0.85 : 1,
+                  })}
                 >
                   <View style={{ ...row, justifyContent: "space-between" }}>
                     <T
                       display
                       bold
                       uppercase
-                      size={11}
-                      letterSpacing={0.7}
-                      color={colors.textMuted}
+                      size={13}
+                      letterSpacing={0.6}
+                      color={colors.accent}
                     >
                       {g.away.tricode} @ {g.home.tricode}
                     </T>
@@ -372,66 +467,48 @@ export default function Stats({ onPrefillProp, onAskPlayer }) {
                     />
                   </View>
 
-                  {[g.away, g.home].map((side, idx) => {
-                    const selected =
-                      selectedTeam?.TEAM_ABBREVIATION === side.tricode;
-                    return (
-                      <Pressable
-                        key={side.tricode + idx}
-                        accessibilityRole="button"
-                        onPress={() => selectTeam(side)}
-                        style={({ pressed }) => ({
-                          minHeight: 44,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          backgroundColor: selected
-                            ? colors.accentMuted
-                            : colors.surface,
-                          borderRadius: radii.stripCell,
-                          borderWidth: selected ? 1.5 : 1,
-                          borderColor: selected
-                            ? colors.accent
-                            : colors.borderSubtle,
-                          paddingHorizontal: 10,
-                          paddingVertical: 8,
-                          gap: 8,
-                          opacity: pressed ? 0.82 : 1,
-                        })}
-                      >
-                        <View
-                          style={{
-                            minWidth: 42,
-                            alignItems: "center",
-                            backgroundColor: colors.surfaceElevated,
-                            borderRadius: 6,
-                            paddingVertical: 3,
-                            paddingHorizontal: 6,
-                          }}
-                        >
-                          <T display bold size={13} color={colors.accent}>
-                            {side.tricode}
-                          </T>
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <T display bold size={15} color={colors.textPrimary}>
-                            {side.name}
-                          </T>
-                          <T size={11} tabular color={colors.textSecondary}>
-                            {idx === 0 ? "Away" : "Home"} · {side.wins}–
-                            {side.losses}
-                          </T>
-                        </View>
-                        {hasScore && (
-                          <T display bold tabular size={18} color={colors.textPrimary}>
-                            {side.score}
-                          </T>
-                        )}
-                        <ChevronRight size={16} color={colors.textMuted} />
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                  <View style={{ ...row, justifyContent: "space-between" }}>
+                    <View style={{ flex: 1 }}>
+                      <T display bold size={16} color={colors.textPrimary}>
+                        {g.away.name} ({g.away.wins}–{g.away.losses})
+                      </T>
+                      <T display bold size={16} color={colors.textPrimary}>
+                        at {g.home.name} ({g.home.wins}–{g.home.losses})
+                      </T>
+                    </View>
+                    {hasScore && (
+                      <T display bold tabular size={18} color={colors.accent}>
+                        {g.away.score} – {g.home.score}
+                      </T>
+                    )}
+                    <ChevronRight size={18} color={colors.accent} />
+                  </View>
+
+                  <View style={{ ...row, justifyContent: "space-between" }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
+                    >
+                      <MapPin size={12} color={colors.textMuted} />
+                      <T size={11} color={colors.textSecondary}>
+                        {g.arena || "NBA Arena"}
+                      </T>
+                    </View>
+                    <T
+                      display
+                      bold
+                      uppercase
+                      size={11}
+                      letterSpacing={0.5}
+                      color={colors.accent}
+                    >
+                      Players & Winner Prediction →
+                    </T>
+                  </View>
+                </Pressable>
               );
             })}
           </View>

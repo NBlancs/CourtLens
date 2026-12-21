@@ -43,7 +43,10 @@ class Mobile(unittest.TestCase):
             self.assertEqual(s.handle('player', {'player_id': 7, 'season': '2026-27'}, self.now)['l7_avg']['PTS'], 25)
         with patch('app.league_schedule', return_value={'date': '2026-12-21', 'season': '2026-27', 'games': []}):
             self.assertEqual(s.handle('schedule', {}, self.now)['season'], '2026-27')
+        with patch('app.matchup_preview', return_value={'season': '2026-27', 'home': {}, 'away': {}, 'prediction': {}}):
+            self.assertEqual(s.handle('matchup', {'home_id': 1, 'away_id': 2}, self.now)['season'], '2026-27')
         self.assertIn('schedule', s.PUBLIC_ACTIONS)
+        self.assertIn('matchup', s.PUBLIC_ACTIONS)
         self.assertIn('teams', s.PUBLIC_ACTIONS)
         with patch('app.chat', return_value={'reply': 'OK', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
             self.assertEqual(s.handle('chat', {'message': 'Hello'}, self.now)['reply'], 'OK')

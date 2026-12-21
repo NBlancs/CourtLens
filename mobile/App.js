@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Server,
   Settings,
   ShieldBan,
   SlidersHorizontal,
@@ -40,6 +41,7 @@ import {
   RELEASES_PAGE_URL,
   checkGitHubRelease,
 } from "./src/update";
+import { apiBase } from "./src/api";
 import { board, key, grade, parseLog } from "./src/model";
 import { sample } from "./src/sample";
 import {
@@ -474,7 +476,17 @@ export default function App() {
     [error, fail] = useState(""),
     [day, date] = useState(today);
   const [storageError, warn] = useState(stored.failed);
-  const [code, setCode] = useState("");
+  const [apiUrl, setApiUrl] = useState(
+    stored.apiUrl !== undefined
+      ? stored.apiUrl
+      : process.env.EXPO_PUBLIC_API_URL || "",
+  );
+  const [apiDraft, setApiDraft] = useState(
+    stored.apiUrl !== undefined
+      ? stored.apiUrl
+      : process.env.EXPO_PUBLIC_API_URL || "",
+  );
+  const [apiNotice, setApiNotice] = useState("");
   const [chatContext, setChatContext] = useState(null);
   const scroll = useRef();
 
@@ -490,14 +502,14 @@ export default function App() {
   }, [day]);
 
   useEffect(() => {
-    if (!stored.failed && (!demo || bans.length || stored.date))
+    if (!stored.failed && (!demo || bans.length || stored.date || apiUrl))
       try {
-        save(JSON.stringify({ rows, bans, date: day }));
+        save(JSON.stringify({ rows, bans, date: day, apiUrl }));
         warn(false);
       } catch {
         warn(true);
       }
-  }, [rows, bans, demo, day]);
+  }, [rows, bans, demo, day, apiUrl]);
 
   function go(t) {
     select(t);
@@ -620,6 +632,7 @@ export default function App() {
             <ScrollView
               ref={scroll}
               keyboardShouldPersistTaps="handled"
+              style={{ display: tab === "Chat" ? "none" : "flex", flex: 1 }}
               contentContainerStyle={{
                 padding: spacing.lg,
                 gap: spacing.cardGap,
@@ -921,6 +934,7 @@ export default function App() {
                 }}
               >
                 <Stats
+                  apiUrl={apiUrl}
                   onPrefillProp={(prefill) => {
                     edit({ ...empty, ...prefill, verified: false });
                     fail("");
@@ -940,8 +954,7 @@ export default function App() {
                 }}
               >
                 <Game
-                  code={code}
-                  setCode={setCode}
+                  apiUrl={apiUrl}
                   onAskPlayer={(ctx) => {
                     setChatContext(ctx);
                     go("Chat");
@@ -949,22 +962,67 @@ export default function App() {
                 />
               </View>
 
-              <View
-                style={{
-                  display: tab === "Chat" ? "flex" : "none",
-                  gap: spacing.cardGap,
-                }}
-              >
-                <Chat
-                  code={code}
-                  setCode={setCode}
-                  context={chatContext}
-                  onClearContext={() => setChatContext(null)}
-                />
-              </View>
-
               {tab === "Settings" && (
                 <>
+                  <Card>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Server size={18} color={colors.accent} strokeWidth={2.2} />
+                      <T display bold size={20} color={colors.textPrimary}>
+                        Backend Server
+                      </T>
+                    </View>
+                    <T size={13} color={colors.textSecondary}>
+                      Active: {apiBase(apiUrl)}. Leave blank to use the local
+                      bridge, or paste your Vercel HTTPS URL.
+                    </T>
+                    <Field
+                      label="HTTPS API Origin (Optional)"
+                      value={apiDraft}
+                      set={(v) => {
+                        setApiDraft(v);
+                        setApiNotice("");
+                      }}
+                      autoCapitalize="none"
+                      placeholder="https://your-backend.vercel.app"
+                    />
+                    {!!apiNotice && (
+                      <Callout
+                        tone={apiNotice.startsWith("Saved") ? "hit" : "miss"}
+                      >
+                        {apiNotice}
+                      </Callout>
+                    )}
+                    <View style={row}>
+                      <Button
+                        primary
+                        pill
+                        onPress={() => {
+                          try {
+                            const cleaned = apiBase(apiDraft);
+                            const next = apiDraft.trim() ? cleaned : "";
+                            setApiUrl(next);
+                            setApiDraft(next);
+                            setApiNotice(`Saved: ${cleaned}`);
+                          } catch (e) {
+                            setApiNotice(e.message);
+                          }
+                        }}
+                      >
+                        Save URL
+                      </Button>
+                      <Button
+                        pill
+                        onPress={() => {
+                          setApiUrl("");
+                          setApiDraft("");
+                          setApiNotice("Saved: http://127.0.0.1:8765");
+                        }}
+                      >
+                        Use Local
+                      </Button>
+                    </View>
+                  </Card>
+
                   <Card>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <ShieldBan size={18} color={colors.accent} strokeWidth={2.2} />
@@ -1055,6 +1113,19 @@ export default function App() {
                 </>
               )}
             </ScrollView>
+
+            <View
+              style={{
+                display: tab === "Chat" ? "flex" : "none",
+                flex: 1,
+              }}
+            >
+              <Chat
+                apiUrl={apiUrl}
+                context={chatContext}
+                onClearContext={() => setChatContext(null)}
+              />
+            </View>
 
             <NavDock
               items={["Board", "Stats", "Game", "Chat", "Settings"]}

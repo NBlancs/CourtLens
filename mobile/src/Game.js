@@ -23,19 +23,16 @@ import {
 import { apiBase } from "./api";
 import PlayerProfile from "./PlayerProfile";
 
-const base = apiBase(process.env.EXPO_PUBLIC_API_URL);
-const hosted = base.startsWith("https://");
+export default function Game({ apiUrl, onAskPlayer }) {
+  const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
+  const hosted = base.startsWith("https://");
 
-export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPlayer }) {
   const [inputs, set] = useState({
     home: "",
     away: "",
     season: "2026-27",
     tip: "",
-    code: "",
   });
-  const code = sharedCode !== undefined ? sharedCode : inputs.code;
-  const setCode = setSharedCode || ((v) => set((prev) => ({ ...prev, code: v })));
 
   const [stats, load] = useState(null),
     [report, review] = useState(null),
@@ -55,7 +52,6 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
       setSelectedPlayer(null);
       setPlayerDetail(null);
     }
-    const { code: _ignored, ...game } = inputs;
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 85000);
     try {
@@ -63,12 +59,11 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
         method: "POST",
         signal: abort.signal,
         headers: {
-          Authorization: "Bearer " + code.trim(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(
           action === "stats"
-            ? game
+            ? inputs
             : {
                 id: stats.id,
                 mode,
@@ -76,13 +71,19 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               },
         ),
       });
-      const data = await response.json();
+      const raw = await response.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: raw || "Unexpected response from server." };
+      }
       if (!response.ok)
-        fail(data.error || "Request rejected. Check API settings.");
+        fail(data.error || "Request rejected. Check backend server settings.");
       else ({ stats: load, report: review, forecast: show })[action](data);
     } catch {
       fail(
-        "Service unavailable or timed out. Check the API address and connection.",
+        "Service unavailable or timed out. Check the backend server address in Settings.",
       );
     } finally {
       clearTimeout(timer);
@@ -107,7 +108,6 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
         method: "POST",
         signal: abort.signal,
         headers: {
-          Authorization: "Bearer " + code.trim(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -127,21 +127,39 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
     }
   }
 
+  const handleAsk = onAskPlayer
+    ? (ctx) => {
+        const p = ctx?.data?.player;
+        const l7 = ctx?.data?.l7?.l7_avg;
+        const compact = p
+          ? {
+              label: ctx.label,
+              data: {
+                player: p.PLAYER_NAME,
+                team: ctx.data.team,
+                pos: p.POSITION,
+                gp: p.GP,
+                min: p.MIN,
+                pts: p.PTS,
+                reb: p.REB,
+                ast: p.AST,
+                l7_avg: l7,
+              },
+            }
+          : ctx;
+        onAskPlayer(compact);
+      }
+    : undefined;
+
   function field(k, label, placeholder) {
-    const val = k === "code" ? code : inputs[k];
     return (
       <Field
         label={label}
-        value={val}
+        value={inputs[k]}
         placeholder={placeholder}
         editable={!busy}
-        secureTextEntry={k === "code"}
         autoCapitalize="none"
         set={(v) => {
-          if (k === "code") {
-            setCode(v);
-            return;
-          }
           set({
             ...inputs,
             [k]: ["home", "away"].includes(k) ? v.toUpperCase() : v,
@@ -174,7 +192,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
           </T>
         </View>
         <T display bold size={22} color={colors.textPrimary}>
-          Pregame matchup
+          Pregame forecast lab
         </T>
         <T size={13} color={colors.textSecondary}>
           Regular season · Next 48 hours · Official team abbreviations
@@ -183,14 +201,17 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
           {field("home", "Home", "BOS")}
           {field("away", "Away", "NYK")}
         </View>
-        <View style={row}>
-          {field("season", "Season")}
-          {field("code", hosted ? "Access token" : "Pairing code")}
-        </View>
+        <View style={row}>{field("season", "Season", "2026-27")}</View>
         <View style={row}>
           {field("tip", "Tip with UTC offset", "2026-12-22T19:30:00-05:00")}
         </View>
-        <Button primary pill icon={Activity} disabled={!!busy} onPress={() => run("stats")}>
+        <Button
+          primary
+          pill
+          icon={Activity}
+          disabled={!!busy}
+          onPress={() => run("stats")}
+        >
           Load NBA stats
         </Button>
       </Card>
@@ -203,7 +224,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               teamLabel={selectedPlayer.teamName}
               detail={playerDetail}
               loading={busy === "player"}
-              onAskPlayer={onAskPlayer}
+              onAskPlayer={handleAsk}
             />
           )}
 
@@ -312,7 +333,11 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               DeepSeek requests may incur charges. Check both lineups, official
               links and report times before approval.
             </T>
-            <Button icon={Search} disabled={!!busy} onPress={() => run("report")}>
+            <Button
+              icon={Search}
+              disabled={!!busy}
+              onPress={() => run("report")}
+            >
               Search NBA reports with DeepSeek
             </Button>
 
@@ -345,7 +370,11 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               </View>
             )}
 
-            <Button icon={Sparkles} disabled={!!busy} onPress={() => run("forecast", "stats")}>
+            <Button
+              icon={Sparkles}
+              disabled={!!busy}
+              onPress={() => run("forecast", "stats")}
+            >
               Estimate with stats only
             </Button>
 

@@ -74,7 +74,7 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
     'barStyle="dark-content"',
   ];
 
-  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js"]) {
     const src = read(rel);
     for (const token of forbidden) {
       assert.ok(
@@ -99,24 +99,38 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   const configSrc = read("app.config.js");
   assert.match(configSrc, /userInterfaceStyle:\s*"dark"/);
   assert.match(configSrc, /backgroundColor:\s*"#0A0C09"/);
+  assert.match(configSrc, /version:\s*"1\.2\.0"/);
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.version, "1.2.0");
+  const { APP_VERSION } = require("../src/update");
+  assert.equal(APP_VERSION, "1.2.0");
 });
 
-test("Stats.js and Chat.js implement clickable NBA stats and DeepSeek chatbot", () => {
+test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show upcoming predictions, and fix Chat", () => {
   const statsSrc = read("src/Stats.js");
   assert.match(statsSrc, /teams/);
   assert.match(statsSrc, /roster/);
   assert.match(statsSrc, /player/);
   assert.match(statsSrc, /schedule/);
+  assert.match(statsSrc, /matchup/);
+  assert.match(statsSrc, /MatchupView/);
   assert.match(statsSrc, /onPrefillProp/);
   assert.match(statsSrc, /onAskPlayer/);
-  assert.ok(!statsSrc.includes("Pairing code"), "Stats.js must not ask for Pairing code");
-  assert.ok(!statsSrc.includes("Access token"), "Stats.js must not ask for Access token");
   assert.ok(!statsSrc.includes("2024-25"), "Stats.js must focus only on this season");
+
+  const matchupSrc = read("src/MatchupView.js");
+  assert.match(matchupSrc, /predictedWinner/);
+  assert.match(matchupSrc, /criteria/);
+  assert.match(matchupSrc, /methodology/);
+  assert.match(matchupSrc, /PlayerProfile/);
 
   const chatSrc = read("src/Chat.js");
   assert.match(chatSrc, /chat/);
   assert.match(chatSrc, /search/);
   assert.match(chatSrc, /citations/);
+  assert.match(chatSrc, /ScrollView/);
+  assert.match(chatSrc, /scrollToEnd/);
+  assert.match(chatSrc, /response\.text\(\)/);
 
   const gameSrc = read("src/Game.js");
   assert.match(gameSrc, /player/);
@@ -132,10 +146,17 @@ test("Stats.js and Chat.js implement clickable NBA stats and DeepSeek chatbot", 
     assert.ok(profileSrc.includes(field), `PlayerProfile.js missing stat field: ${field}`);
   }
 
-  for (const rel of ["src/ui.js", "App.js", "src/Stats.js", "src/Chat.js", "src/Game.js", "src/PlayerProfile.js"]) {
+  for (const rel of ["src/Stats.js", "src/Chat.js", "src/Game.js", "App.js"]) {
+    const src = read(rel);
+    assert.ok(!src.includes("Pairing code"), `${rel} must not prompt for Pairing code`);
+    assert.ok(!src.includes("Access token"), `${rel} must not prompt for Access token`);
+  }
+
+  for (const rel of ["src/ui.js", "App.js", "src/Stats.js", "src/Chat.js", "src/Game.js", "src/PlayerProfile.js", "src/MatchupView.js"]) {
     assert.match(read(rel), /lucide-react-native/, `${rel} should use lucide-react-native icons`);
   }
   const appSrc = read("App.js");
   assert.match(appSrc, /checkGitHubRelease/);
   assert.match(appSrc, /Download APK/);
+  assert.match(appSrc, /Backend Server/);
 });

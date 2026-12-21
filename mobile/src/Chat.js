@@ -1,5 +1,11 @@
-import React, { useState } from "react";
-import { View, Linking, Pressable } from "react-native";
+import React, { useState, useRef } from "react";
+import {
+  View,
+  ScrollView,
+  TextInput,
+  Linking,
+  Pressable,
+} from "react-native";
 import {
   Bot,
   ExternalLink,
@@ -11,7 +17,6 @@ import {
 import {
   T,
   Card,
-  Field,
   Button,
   Badge,
   Callout,
@@ -19,11 +24,9 @@ import {
   colors,
   radii,
   spacing,
+  fonts,
 } from "./ui";
 import { apiBase } from "./api";
-
-const base = apiBase(process.env.EXPO_PUBLIC_API_URL);
-const hosted = base.startsWith("https://");
 
 const STARTERS = [
   "Today's NBA injury news",
@@ -31,28 +34,23 @@ const STARTERS = [
   "Key stats for PTS props",
 ];
 
-export default function Chat({
-  code: sharedCode,
-  setCode: setSharedCode,
-  context,
-  onClearContext,
-}) {
-  const [localCode, setLocalCode] = useState("");
-  const code = sharedCode !== undefined ? sharedCode : localCode;
-  const setCode = setSharedCode || setLocalCode;
+export default function Chat({ apiUrl, context, onClearContext }) {
+  const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
+  const hosted = base.startsWith("https://");
 
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [webSearch, setWebSearch] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const scrollRef = useRef(null);
 
   async function send(textOverride) {
     const text = (textOverride ?? draft).trim();
     if (!text || busy) return;
     setError("");
-    const nextHistory = [...messages, { role: "user", content: text }];
-    setMessages(nextHistory);
+    const prior = messages;
+    setMessages([...prior, { role: "user", content: text }]);
     if (!textOverride) setDraft("");
     setBusy(true);
 
@@ -63,12 +61,11 @@ export default function Chat({
         method: "POST",
         signal: abort.signal,
         headers: {
-          Authorization: "Bearer " + code.trim(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           message: text,
-          history: messages.slice(-8).map((m) => ({
+          history: prior.slice(-8).map((m) => ({
             role: m.role,
             content: m.content,
           })),
@@ -76,13 +73,22 @@ export default function Chat({
           search: webSearch,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Request rejected. Check API settings.");
+      const raw = await response.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: raw || `Server returned ${response.status}` };
+      }
+      if (!response.ok || !data.reply) {
+        setMessages(prior);
+        if (!textOverride) setDraft(text);
+        setError(data.error || "Chat request failed. Check backend settings.");
         return;
       }
       setMessages([
-        ...nextHistory,
+        ...prior,
+        { role: "user", content: text },
         {
           role: "assistant",
           content: data.reply,
@@ -92,8 +98,10 @@ export default function Chat({
         },
       ]);
     } catch {
+      setMessages(prior);
+      if (!textOverride) setDraft(text);
       setError(
-        "Chat unavailable or timed out. Check the API address and access code.",
+        "Chat unavailable or timed out. Verify your backend server in Settings.",
       );
     } finally {
       clearTimeout(timer);
@@ -102,206 +110,250 @@ export default function Chat({
   }
 
   return (
-    <>
-      <Card variant="hero">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Sparkles size={14} color={colors.accent} strokeWidth={2.2} />
-          <T
-            display
-            bold
-            uppercase
-            size={12}
-            letterSpacing={1}
-            color={colors.accent}
-          >
-            DeepSeek LLM · Research Assistant ({hosted ? "Hosted" : "Local"})
-          </T>
-        </View>
-        <T display bold size={22} color={colors.textPrimary}>
-          CourtLens Chat
-        </T>
-        <T size={13} color={colors.textSecondary}>
-          Ask about NBA players, rotations, matchups, or PickLab criteria. Toggle
-          live web search for up-to-date news.
-        </T>
-        <Field
-          label={hosted ? "Access token" : "Pairing code"}
-          value={code}
-          set={setCode}
-          secureTextEntry
-          autoCapitalize="none"
-          placeholder="Paste token"
-        />
-        <View style={row}>
-          <Button
-            pill
-            icon={Globe}
-            active={webSearch}
-            onPress={() => setWebSearch(!webSearch)}
-          >
-            {webSearch ? "Web Search: ON" : "Web Search: OFF"}
-          </Button>
-          {messages.length > 0 && (
+    <View style={{ flex: 1, paddingHorizontal: spacing.lg, gap: spacing.md }}>
+      <Card variant="hero" style={{ padding: 14, gap: 10 }}>
+        <View style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Sparkles size={14} color={colors.accent} strokeWidth={2.2} />
+            <T
+              display
+              bold
+              uppercase
+              size={12}
+              letterSpacing={1}
+              color={colors.accent}
+            >
+              DeepSeek AI · {hosted ? "Hosted" : "Local"}
+            </T>
+          </View>
+          <View style={{ flexDirection: "row", gap: 6 }}>
             <Button
               pill
-              icon={Trash2}
-              destructive
-              onPress={() => {
-                setMessages([]);
-                setError("");
-              }}
+              icon={Globe}
+              active={webSearch}
+              onPress={() => setWebSearch(!webSearch)}
+              style={{ minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 }}
             >
-              Clear
+              {webSearch ? "Web: ON" : "Web: OFF"}
             </Button>
-          )}
+            {messages.length > 0 && (
+              <Button
+                pill
+                icon={Trash2}
+                destructive
+                onPress={() => {
+                  setMessages([]);
+                  setError("");
+                }}
+                style={{ minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 }}
+              >
+                Clear
+              </Button>
+            )}
+          </View>
         </View>
-      </Card>
 
-      {context && (
-        <Card variant="ranked">
+        {context && (
           <View style={{ ...row, justifyContent: "space-between" }}>
             <Badge
               label="Context attached"
-              sublabel={context.label || "Player"}
+              sublabel={context.label || "Matchup / Player"}
               tone="hit"
+              style={{ paddingVertical: 4 }}
             />
             {onClearContext && (
-              <Button pill onPress={onClearContext}>
-                Clear context
-              </Button>
-            )}
-          </View>
-        </Card>
-      )}
-
-      {messages.length === 0 && (
-        <Card>
-          <T
-            display
-            bold
-            uppercase
-            size={12}
-            letterSpacing={0.7}
-            color={colors.textSecondary}
-          >
-            Quick questions
-          </T>
-          <View style={row}>
-            {STARTERS.map((q) => (
-              <Button key={q} pill disabled={busy} onPress={() => send(q)}>
-                {q}
-              </Button>
-            ))}
-          </View>
-        </Card>
-      )}
-
-      {messages.map((m, idx) =>
-        m.role === "user" ? (
-          <View
-            key={idx}
-            style={{
-              alignSelf: "flex-end",
-              maxWidth: "86%",
-              backgroundColor: colors.accentMuted,
-              borderColor: colors.borderAccent,
-              borderWidth: 1,
-              borderRadius: radii.card,
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-            }}
-          >
-            <T size={14} color={colors.textPrimary}>
-              {m.content}
-            </T>
-          </View>
-        ) : (
-          <Card key={idx}>
-            <View style={{ ...row, justifyContent: "space-between" }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <Bot size={14} color={colors.accent} strokeWidth={2.2} />
-                <T
-                  display
-                  bold
-                  uppercase
-                  size={12}
-                  letterSpacing={0.8}
-                  color={colors.accent}
-                >
-                  DeepSeek
-                </T>
-              </View>
-              {m.searched && (
-                <Badge label="Web Search" tone="hit" style={{ paddingVertical: 3 }} />
-              )}
-            </View>
-            <T selectable size={14} color={colors.textPrimary}>
-              {m.content}
-            </T>
-            {!!m.citations?.length && (
-              <View
-                style={{
-                  gap: 4,
-                  backgroundColor: colors.surfaceElevated,
-                  borderRadius: radii.tile,
-                  borderWidth: 1,
-                  borderColor: colors.borderSubtle,
-                  padding: 10,
-                }}
+              <Button
+                pill
+                onPress={onClearContext}
+                style={{ minHeight: 34, paddingVertical: 4, paddingHorizontal: 12 }}
               >
-                <T
-                  display
-                  uppercase
-                  weight="600"
-                  size={11}
-                  letterSpacing={0.7}
-                  color={colors.textSecondary}
-                >
-                  Sources
-                </T>
-                {m.citations.map((url) => (
-                  <Pressable
-                    key={url}
-                    onPress={() => Linking.openURL(url).catch(() => {})}
-                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                  >
-                    <ExternalLink size={12} color={colors.accent} />
-                    <T selectable size={12} color={colors.accent} style={{ flex: 1 }}>
-                      {url}
-                    </T>
-                  </Pressable>
-                ))}
-              </View>
+                Detach
+              </Button>
             )}
+          </View>
+        )}
+      </Card>
+
+      <ScrollView
+        ref={scrollRef}
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        onContentSizeChange={() =>
+          scrollRef.current?.scrollToEnd({ animated: true })
+        }
+        contentContainerStyle={{
+          gap: spacing.md,
+          paddingBottom: spacing.md,
+        }}
+      >
+        {messages.length === 0 && (
+          <Card>
+            <T display bold size={19} color={colors.textPrimary}>
+              Ask CourtLens AI
+            </T>
+            <T size={13} color={colors.textSecondary}>
+              Ask about NBA player stats, upcoming matchups, injury updates, or
+              PickLab criteria.
+            </T>
+            <View style={row}>
+              {STARTERS.map((q) => (
+                <Button key={q} pill disabled={busy} onPress={() => send(q)}>
+                  {q}
+                </Button>
+              ))}
+            </View>
           </Card>
-        ),
-      )}
+        )}
 
-      {busy && <Callout tone="push">DeepSeek is thinking…</Callout>}
-      {!!error && <Callout tone="miss">{error}</Callout>}
+        {messages.map((m, idx) =>
+          m.role === "user" ? (
+            <View
+              key={idx}
+              style={{
+                alignSelf: "flex-end",
+                maxWidth: "86%",
+                backgroundColor: colors.accentMuted,
+                borderColor: colors.borderAccent,
+                borderWidth: 1,
+                borderRadius: radii.card,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+              }}
+            >
+              <T size={14} color={colors.textPrimary}>
+                {m.content}
+              </T>
+            </View>
+          ) : (
+            <Card key={idx}>
+              <View style={{ ...row, justifyContent: "space-between" }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Bot size={14} color={colors.accent} strokeWidth={2.2} />
+                  <T
+                    display
+                    bold
+                    uppercase
+                    size={12}
+                    letterSpacing={0.8}
+                    color={colors.accent}
+                  >
+                    DeepSeek
+                  </T>
+                </View>
+                {m.searched && (
+                  <Badge
+                    label="Web Search"
+                    tone="hit"
+                    style={{ paddingVertical: 3 }}
+                  />
+                )}
+              </View>
+              <T selectable size={14} color={colors.textPrimary}>
+                {m.content}
+              </T>
+              {!!m.citations?.length && (
+                <View
+                  style={{
+                    gap: 4,
+                    backgroundColor: colors.surfaceElevated,
+                    borderRadius: radii.tile,
+                    borderWidth: 1,
+                    borderColor: colors.borderSubtle,
+                    padding: 10,
+                  }}
+                >
+                  <T
+                    display
+                    uppercase
+                    weight="600"
+                    size={11}
+                    letterSpacing={0.7}
+                    color={colors.textSecondary}
+                  >
+                    Sources
+                  </T>
+                  {m.citations.map((url) => (
+                    <Pressable
+                      key={url}
+                      onPress={() => Linking.openURL(url).catch(() => {})}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <ExternalLink size={12} color={colors.accent} />
+                      <T
+                        selectable
+                        size={12}
+                        color={colors.accent}
+                        style={{ flex: 1 }}
+                      >
+                        {url}
+                      </T>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </Card>
+          ),
+        )}
 
-      <Card>
-        <Field
-          label="Ask CourtLens AI"
-          value={draft}
-          set={setDraft}
-          multiline
-          editable={!busy}
-          placeholder="Ask DeepSeek about NBA stats, matchups, or props..."
-        />
-        <Button
-          primary
-          pill
-          icon={Send}
-          disabled={busy || !draft.trim()}
-          onPress={() => send()}
-        >
-          {busy ? "Sending…" : "Send"}
-        </Button>
-        <T size={12} color={colors.textSecondary}>
+        {busy && <Callout tone="push">DeepSeek is thinking…</Callout>}
+        {!!error && <Callout tone="miss">{error}</Callout>}
+      </ScrollView>
+
+      <View
+        style={{
+          backgroundColor: colors.surface,
+          borderRadius: radii.card,
+          borderWidth: 1,
+          borderColor: colors.borderSubtle,
+          padding: 10,
+          gap: 8,
+          marginBottom: 6,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+          <TextInput
+            accessibilityLabel="Ask CourtLens AI"
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            editable={!busy}
+            placeholder="Ask DeepSeek about NBA stats, matchups, or props..."
+            placeholderTextColor={colors.textMuted}
+            selectionColor={colors.accent}
+            style={{
+              flex: 1,
+              fontFamily: fonts.bodyMedium,
+              fontSize: 15,
+              color: colors.textPrimary,
+              backgroundColor: colors.surfaceElevated,
+              borderRadius: radii.input,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              minHeight: 44,
+              maxHeight: 110,
+            }}
+          />
+          <Button
+            primary
+            pill
+            icon={Send}
+            disabled={busy || !draft.trim()}
+            onPress={() => send()}
+            style={{ minHeight: 44 }}
+          >
+            {busy ? "…" : "Send"}
+          </Button>
+        </View>
+        <T size={11} color={colors.textSecondary}>
           Experimental AI assistant. Verify official lineups and odds before tip.
         </T>
-      </Card>
-    </>
+      </View>
+    </View>
   );
 }
