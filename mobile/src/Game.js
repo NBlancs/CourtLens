@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { View, Pressable } from "react-native";
 import {
   T,
   Card,
@@ -11,23 +11,31 @@ import {
   colors,
   radii,
   spacing,
+  statusStyles,
 } from "./ui";
 import { apiBase } from "./api";
 
 const base = apiBase(process.env.EXPO_PUBLIC_API_URL);
 const hosted = base.startsWith("https://");
+const pct = (v) =>
+  v === undefined || v === null ? "—" : `${(Number(v) * 100).toFixed(1)}%`;
 
-export default function Game() {
+export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPlayer }) {
   const [inputs, set] = useState({
     home: "",
     away: "",
-    season: "2026-27",
+    season: "2025-26",
     tip: "",
     code: "",
   });
+  const code = sharedCode !== undefined ? sharedCode : inputs.code;
+  const setCode = setSharedCode || ((v) => set((prev) => ({ ...prev, code: v })));
+
   const [stats, load] = useState(null),
     [report, review] = useState(null),
     [forecast, show] = useState(null);
+  const [selectedPlayer, setSelectedPlayer] = useState(null);
+  const [playerDetail, setPlayerDetail] = useState(null);
   const [busy, wait] = useState(""),
     [error, fail] = useState("");
 
@@ -36,8 +44,12 @@ export default function Game() {
     fail("");
     show(null);
     if (action !== "forecast") review(null);
-    if (action === "stats") load(null);
-    const { code, ...game } = inputs;
+    if (action === "stats") {
+      load(null);
+      setSelectedPlayer(null);
+      setPlayerDetail(null);
+    }
+    const { code: _ignored, ...game } = inputs;
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 85000);
     try {
@@ -72,16 +84,58 @@ export default function Game() {
     }
   }
 
+  async function openPlayer(team, player) {
+    if (selectedPlayer?.PLAYER_ID === player.PLAYER_ID) {
+      setSelectedPlayer(null);
+      setPlayerDetail(null);
+      return;
+    }
+    setSelectedPlayer({ ...player, teamName: team.TEAM_NAME });
+    setPlayerDetail(null);
+    wait("player");
+    fail("");
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 30000);
+    try {
+      const response = await fetch(base + "/player", {
+        method: "POST",
+        signal: abort.signal,
+        headers: {
+          Authorization: "Bearer " + code.trim(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          player_id: player.PLAYER_ID,
+          season: inputs.season,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        fail(data.error || "Unable to load player game logs.");
+      else setPlayerDetail(data);
+    } catch {
+      fail("Unable to load player game logs.");
+    } finally {
+      clearTimeout(timer);
+      wait("");
+    }
+  }
+
   function field(k, label, placeholder) {
+    const val = k === "code" ? code : inputs[k];
     return (
       <Field
         label={label}
-        value={inputs[k]}
+        value={val}
         placeholder={placeholder}
         editable={!busy}
         secureTextEntry={k === "code"}
         autoCapitalize="none"
         set={(v) => {
+          if (k === "code") {
+            setCode(v);
+            return;
+          }
           set({
             ...inputs,
             [k]: ["home", "away"].includes(k) ? v.toUpperCase() : v,
@@ -89,6 +143,8 @@ export default function Game() {
           load(null);
           review(null);
           show(null);
+          setSelectedPlayer(null);
+          setPlayerDetail(null);
           fail("");
         }}
       />
@@ -144,6 +200,9 @@ export default function Game() {
             >
               Season averages · {stats.received}
             </T>
+            <T size={12} color={colors.textSecondary}>
+              Tap any player row to expand full shooting splits and Last 7 logs.
+            </T>
             {stats.data.map(({ team: t, players }) => (
               <View
                 key={t.TEAM_ID}
@@ -180,17 +239,101 @@ export default function Game() {
                 >
                   Player / GP · MIN · PTS · REB · AST
                 </T>
-                {players.map((p) => (
-                  <T
-                    key={p.PLAYER_ID}
-                    size={13}
-                    tabular
-                    color={colors.textPrimary}
-                  >
-                    {p.PLAYER_NAME} / {p.GP} · {p.MIN} · {p.PTS} · {p.REB} ·{" "}
-                    {p.AST}
-                  </T>
-                ))}
+                {players.map((p) => {
+                  const expanded = selectedPlayer?.PLAYER_ID === p.PLAYER_ID;
+                  return (
+                    <View key={p.PLAYER_ID} style={{ gap: 6 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => openPlayer(t, p)}
+                        style={({ pressed }) => ({
+                          minHeight: 44,
+                          justifyContent: "center",
+                          borderRadius: radii.stripCell,
+                          paddingHorizontal: 8,
+                          paddingVertical: 6,
+                          backgroundColor: expanded
+                            ? colors.accentMuted
+                            : colors.surface,
+                          borderWidth: 1,
+                          borderColor: expanded
+                            ? colors.accent
+                            : colors.borderSubtle,
+                          opacity: pressed ? 0.82 : 1,
+                        })}
+                      >
+                        <T
+                          size={13}
+                          tabular
+                          color={expanded ? colors.accent : colors.textPrimary}
+                        >
+                          {p.PLAYER_NAME} / {p.GP} · {p.MIN} · {p.PTS} ·{" "}
+                          {p.REB} · {p.AST}
+                        </T>
+                      </Pressable>
+                      {expanded && (
+                        <View
+                          style={{
+                            gap: 8,
+                            backgroundColor: colors.surface,
+                            borderRadius: radii.stripCell,
+                            borderWidth: 1,
+                            borderColor: colors.borderAccent,
+                            padding: 10,
+                          }}
+                        >
+                          <T size={12} tabular color={colors.textSecondary}>
+                            FGA {p.FGA ?? "—"} · FG {pct(p.FG_PCT)} · 3P{" "}
+                            {pct(p.FG3_PCT)} · FT {pct(p.FT_PCT)} · STL{" "}
+                            {p.STL ?? "—"} · BLK {p.BLK ?? "—"} · TOV{" "}
+                            {p.TOV ?? "—"} · +/- {p.PLUS_MINUS ?? "—"}
+                          </T>
+                          {playerDetail &&
+                            playerDetail.games.map((g, gi) => {
+                              const preset =
+                                g.WL === "W"
+                                  ? statusStyles.hit
+                                  : statusStyles.miss;
+                              return (
+                                <View
+                                  key={gi}
+                                  style={{
+                                    flexDirection: "row",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                  }}
+                                >
+                                  <T
+                                    size={12}
+                                    tabular
+                                    color={colors.textSecondary}
+                                  >
+                                    {g.GAME_DATE} · {g.MATCHUP}
+                                  </T>
+                                  <T size={12} tabular color={preset.color}>
+                                    {g.WL} {g.PTS}P / {g.REB}R / {g.AST}A
+                                  </T>
+                                </View>
+                              );
+                            })}
+                          {onAskPlayer && (
+                            <Button
+                              pill
+                              onPress={() =>
+                                onAskPlayer({
+                                  label: `${p.PLAYER_NAME} (${t.TEAM_NAME})`,
+                                  data: { team: t, player: p, l7: playerDetail },
+                                })
+                              }
+                            >
+                              Ask DeepSeek AI
+                            </Button>
+                          )}
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
               </View>
             ))}
           </Card>

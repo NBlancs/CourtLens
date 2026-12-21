@@ -101,3 +101,104 @@ class Hosted(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 app.ask('test')
         self.assertEqual(send.call_count, 2)
+
+    def test_league_teams_and_validation(self):
+        static = [{'id': 1, 'abbreviation': 'BOS', 'full_name': 'Boston Celtics'},
+                  {'id': 2, 'abbreviation': 'NYK', 'full_name': 'New York Knicks'}]
+        raw = [
+            {'TEAM_ID': 2, 'TEAM_NAME': 'New York Knicks', 'GP': 10, 'W': 6, 'L': 4, 'W_PCT': 0.6, 'PTS': 114.2, 'REB': 43.1, 'AST': 26.0, 'PLUS_MINUS': 3.4},
+            {'TEAM_ID': 1, 'TEAM_NAME': 'Boston Celtics', 'GP': 10, 'W': 8, 'L': 2, 'W_PCT': 0.8, 'PTS': 118.5, 'REB': 45.0, 'AST': 27.1, 'PLUS_MINUS': 8.2},
+        ]
+        with patch('nba_api.stats.static.teams.get_teams', return_value=static), \
+             patch('nba_api.stats.endpoints.leaguedashteamstats.LeagueDashTeamStats') as ep:
+            ep.return_value.get_normalized_dict.return_value = {'LeagueDashTeamStats': raw}
+            res = app.league_teams('2025-26')
+        self.assertEqual([t['TEAM_ABBREVIATION'] for t in res], ['BOS', 'NYK'])
+        self.assertEqual(res[0]['W_PCT'], 0.8)
+        with self.assertRaises(ValueError):
+            app.league_teams('2025-27')
+
+    def test_team_roster_stats_and_fallback(self):
+        players = [
+            {'TEAM_ID': 1, 'PLAYER_ID': 10, 'PLAYER_NAME': 'Bench Guard', 'GP': 10, 'MIN': 12.0, 'PTS': 4.0, 'REB': 1.5, 'AST': 1.0, 'STL': 0.3, 'BLK': 0.1, 'FGA': 3.5, 'FG_PCT': 0.42, 'FG3M': 0.5, 'FG3_PCT': 0.33, 'FT_PCT': 0.8, 'TOV': 0.6, 'PLUS_MINUS': -1.0},
+            {'TEAM_ID': 1, 'PLAYER_ID': 20, 'PLAYER_NAME': 'Star Forward', 'GP': 10, 'MIN': 35.0, 'PTS': 26.5, 'REB': 8.2, 'AST': 4.9, 'STL': 1.1, 'BLK': 0.7, 'FGA': 19.2, 'FG_PCT': 0.48, 'FG3M': 3.1, 'FG3_PCT': 0.38, 'FT_PCT': 0.85, 'TOV': 2.5, 'PLUS_MINUS': 7.5},
+            {'TEAM_ID': 2, 'PLAYER_ID': 30, 'PLAYER_NAME': 'Other Team', 'GP': 10, 'MIN': 30.0, 'PTS': 20.0, 'REB': 5.0, 'AST': 5.0},
+        ]
+        roster = [{'PLAYER_ID': 20, 'POSITION': 'F-G', 'NUM': '0'}]
+        with patch('nba_api.stats.endpoints.leaguedashplayerstats.LeagueDashPlayerStats') as ep, \
+             patch('nba_api.stats.endpoints.commonteamroster.CommonTeamRoster') as rep:
+            ep.return_value.get_normalized_dict.return_value = {'LeagueDashPlayerStats': players}
+            rep.return_value.get_normalized_dict.return_value = {'CommonTeamRoster': roster}
+            res = app.team_roster_stats(1, '2025-26')
+        self.assertEqual([p['PLAYER_ID'] for p in res], [20, 10])
+        self.assertEqual(res[0]['POSITION'], 'F-G')
+        self.assertEqual(res[0]['NUM'], '0')
+        self.assertEqual(res[0]['FGA'], 19.2)
+        with patch('nba_api.stats.endpoints.leaguedashplayerstats.LeagueDashPlayerStats') as ep, \
+             patch('nba_api.stats.endpoints.commonteamroster.CommonTeamRoster', side_effect=RuntimeError('timeout')):
+            ep.return_value.get_normalized_dict.return_value = {'LeagueDashPlayerStats': players}
+            fallback = app.team_roster_stats(1, '2025-26')
+        self.assertEqual(len(fallback), 2)
+
+    def test_player_detail_l7_oldest_first(self):
+        logs_latest_first = [
+            {'GAME_DATE': f'Apr {10 - i}, 2026', 'MATCHUP': 'BOS vs. NYK', 'WL': 'W', 'MIN': 30 + i, 'PTS': 20 + i, 'REB': 6, 'AST': 5, 'FGA': 16, 'FG_PCT': 0.5, 'FG3M': 3, 'PLUS_MINUS': 4}
+            for i in range(9)
+        ]
+        with patch('nba_api.stats.endpoints.playergamelog.PlayerGameLog') as ep:
+            ep.return_value.get_normalized_dict.return_value = {'PlayerGameLog': logs_latest_first}
+            detail = app.player_detail(20, '2025-26')
+        self.assertEqual(len(detail['games']), 7)
+        self.assertEqual(detail['games'][0]['GAME_DATE'], 'Apr 4, 2026')
+        self.assertEqual(detail['games'][-1]['GAME_DATE'], 'Apr 10, 2026')
+        self.assertAlmostEqual(detail['l7_avg']['PTS'], sum(20 + i for i in range(7)) / 7, places=1)
+        self.assertIn('FGA', detail['l7_avg'])
+
+    @patch('urllib.request.urlopen')
+    def test_chat_and_citations(self, send):
+        send.return_value.__enter__.return_value.read.return_value = json.dumps({
+            'stop_reason': 'end_turn',
+            'content': [
+                {'type': 'web_search_tool_result', 'content': [{'url': 'https://www.nba.com/news/injury'}]},
+                {'type': 'text', 'text': 'Check official lineups.', 'citations': [{'url': 'https://www.nba.com/news/injury'}]},
+            ],
+        })
+        res = app.chat(
+            'Any Celtics injuries?',
+            history=[{'role': 'user', 'content': 'Hi'}, {'role': 'assistant', 'content': 'Hello'}],
+            context={'player': 'Jayson Tatum'},
+            search=True,
+        )
+        req = send.call_args.args[0]
+        self.assertEqual(req.full_url, 'https://api.deepseek.com/anthropic/v1/messages')
+        payload = json.loads(req.data)
+        self.assertIn('system', payload)
+        self.assertEqual(payload['tools'][0]['type'], 'deepseek_web_search')
+        self.assertEqual(len(payload['messages']), 3)
+        self.assertEqual(res['reply'], 'Check official lineups.')
+        self.assertEqual(res['citations'], ['https://www.nba.com/news/injury'])
+        self.assertTrue(res['searched'])
+        with self.assertRaises(ValueError):
+            app.chat('   ')
+
+    @patch('main.reserve', return_value=True)
+    def test_hosted_stateless_routes(self, reserve):
+        with patch('app.league_teams', return_value=[{'TEAM_ID': 1, 'TEAM_ABBREVIATION': 'BOS'}]):
+            r = self.client.post('/teams', headers=self.headers, json={'season': '2025-26'})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers.get('cache-control'), 'no-store')
+            self.assertIn('received', r.json())
+        with patch('app.team_roster_stats', return_value=[{'PLAYER_ID': 20}]):
+            r = self.client.post('/roster', headers=self.headers, json={'team_id': 1, 'season': '2025-26'})
+            self.assertEqual(r.status_code, 200)
+        with patch('app.player_detail', return_value={'games': [], 'l7_avg': {}}):
+            r = self.client.post('/player', headers=self.headers, json={'player_id': 20, 'season': '2025-26'})
+            self.assertEqual(r.status_code, 200)
+        with patch('app.chat', return_value={'reply': 'Answer', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
+            r = self.client.post('/chat', headers=self.headers, json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'search': False})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()['reply'], 'Answer')
+        self.assertEqual(self.client.post('/chat', json={'message': 'Hi'}).status_code, 401)
+        self.assertEqual(self.client.post('/chat', headers=self.headers, json={'message': 'x' * 2001}).status_code, 400)
+        with patch('main.reserve', return_value=False):
+            self.assertEqual(self.client.post('/teams', headers=self.headers, json={'season': '2025-26'}).status_code, 429)

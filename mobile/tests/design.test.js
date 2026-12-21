@@ -74,7 +74,7 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
     'barStyle="dark-content"',
   ];
 
-  for (const rel of ["src/ui.js", "App.js", "src/Game.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js"]) {
     const src = read(rel);
     for (const token of forbidden) {
       assert.ok(
@@ -92,8 +92,29 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   assert.match(appSrc, /BarlowCondensed_800ExtraBold/);
   assert.match(appSrc, /Barlow_500Medium/);
   assert.match(appSrc, /<NavDock\b/);
+  assert.match(appSrc, /\["Board",\s*"Stats",\s*"Game",\s*"Chat",\s*"Settings"\]/);
+  assert.match(appSrc, /<Stats\b/);
+  assert.match(appSrc, /<Chat\b/);
 
   const configSrc = read("app.config.js");
   assert.match(configSrc, /userInterfaceStyle:\s*"dark"/);
   assert.match(configSrc, /backgroundColor:\s*"#0A0C09"/);
+});
+
+test("Stats.js and Chat.js implement clickable NBA stats and DeepSeek chatbot", () => {
+  const statsSrc = read("src/Stats.js");
+  assert.match(statsSrc, /teams/);
+  assert.match(statsSrc, /roster/);
+  assert.match(statsSrc, /player/);
+  assert.match(statsSrc, /onPrefillProp/);
+  assert.match(statsSrc, /onAskPlayer/);
+
+  const chatSrc = read("src/Chat.js");
+  assert.match(chatSrc, /chat/);
+  assert.match(chatSrc, /search/);
+  assert.match(chatSrc, /citations/);
+
+  const gameSrc = read("src/Game.js");
+  assert.match(gameSrc, /player/);
+  assert.match(gameSrc, /onAskPlayer/);
 });

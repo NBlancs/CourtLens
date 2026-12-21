@@ -1,5 +1,6 @@
 """Private FastAPI entrypoint for Vercel. No per-process session state."""
 import hashlib
+import json
 import os
 import secrets
 from datetime import datetime, timezone
@@ -38,24 +39,56 @@ def review_id(report):
     return hashlib.sha256(report.encode()).hexdigest()
 
 
+def valid_body(action, body):
+    if not isinstance(body, dict):
+        return False
+    if action == 'chat':
+        msg = body.get('message')
+        if not isinstance(msg, str) or not 0 < len(msg.strip()) <= 2000:
+            return False
+        hist = body.get('history')
+        if hist is not None:
+            if not isinstance(hist, list) or len(hist) > 8:
+                return False
+            for item in hist:
+                if (not isinstance(item, dict)
+                        or item.get('role') not in ('user', 'assistant')
+                        or not isinstance(item.get('content'), str)
+                        or len(item['content']) > 2000):
+                    return False
+        if body.get('search') is not None and not isinstance(body.get('search'), bool):
+            return False
+        if body.get('context') is not None and len(json.dumps(body['context'])) > 4000:
+            return False
+        return set(body.keys()) <= {'message', 'history', 'context', 'search'}
+    if action in ('teams', 'roster', 'player'):
+        if len(body) > 3:
+            return False
+        return all((isinstance(v, str) and len(v) <= 64) or (isinstance(v, int) and not isinstance(v, bool))
+                   for v in body.values())
+    return len(body) <= 5 and all(isinstance(x, str) and len(x) <= 128 for x in body.values())
+
+
 @app.post('/{action}')
-def execute(action: Literal['stats','report','forecast'], body: dict,
+def execute(action: Literal['stats','report','forecast','teams','roster','player','chat'], body: dict,
             authorization: str = Header(default='')):
     token = os.getenv('COURTLENS_ACCESS_TOKEN', '').strip()
     if len(token) < 32:
         return error(503, 'Access token is not configured')
     if not secrets.compare_digest(authorization.encode(), ('Bearer '+token).encode()):
         return error(401, 'Check the access token')
-    if not os.getenv('DATABASE_URL') or (action != 'stats' and not os.getenv('DEEPSEEK_API_KEY')):
+    needs_deepseek = action in ('report', 'forecast', 'chat')
+    if not os.getenv('DATABASE_URL') or (needs_deepseek and not os.getenv('DEEPSEEK_API_KEY')):
         return error(503, 'Backend configuration incomplete')
-    if len(body) > 5 or any(not isinstance(x,str) or len(x)>128 for x in body.values()):
+    if not valid_body(action, body):
         return error(400, 'Invalid request fields')
     try:
         if not reserve():
             return error(429, 'Request limit reached. Retry next minute.')
         now = datetime.now(timezone.utc)
+        stateless = action in ('teams', 'roster', 'player', 'chat')
         records = {}
-        if action != 'stats':
+        if not stateless and action != 'stats':
             sid = body['id']
             entry = store.read(sid)
             if not entry:
@@ -66,18 +99,19 @@ def execute(action: Literal['stats','report','forecast'], body: dict,
                     return error(400, 'Report changed. Search and review again.')
         result = service.handle(action, body, now, records)
         received = datetime.now(timezone.utc)
-        if action == 'stats':
-            sid = result['id']
-        if received >= records[sid]['until']:
-            return error(400, 'Session expired. Reload stats.')
-        if action == 'stats':
-            store.insert(sid, records[sid])
-        elif action == 'report':
-            store.save_report(sid, result['report'])
-            result['review'] = review_id(result['report'])
+        if not stateless:
+            if action == 'stats':
+                sid = result['id']
+            if received >= records[sid]['until']:
+                return error(400, 'Session expired. Reload stats.')
+            if action == 'stats':
+                store.insert(sid, records[sid])
+            elif action == 'report':
+                store.save_report(sid, result['report'])
+                result['review'] = review_id(result['report'])
         result['received'] = received.isoformat()
         return JSONResponse(result, headers={'Cache-Control':'no-store'})
     except (ValueError, KeyError, TypeError, AttributeError):
-        return error(400, 'Check matchup and session. No verified result available.')
+        return error(400, 'Check request and session. No verified result available.')
     except Exception:
         return error(502, 'Database or provider unavailable. Try again later.')

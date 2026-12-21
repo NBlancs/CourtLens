@@ -33,3 +33,32 @@ class Mobile(unittest.TestCase):
         self.assertEqual(evaluate([dict(row,p=.5)])['stats']['brier'],.25)
         for rows in [[row,row],[dict(row,captured=row['tip'])],[dict(row,final=row['tip'])]]:
             with self.assertRaises(ValueError): evaluate(rows)
+
+    def test_stateless_service_handlers_and_prop_validation(self):
+        with patch('app.league_teams', return_value=[{'TEAM_ID': 1}]):
+            self.assertEqual(s.handle('teams', {'season': '2025-26'}, self.now)['teams'], [{'TEAM_ID': 1}])
+        with patch('app.team_roster_stats', return_value=[{'PLAYER_ID': 7}]):
+            self.assertEqual(s.handle('roster', {'team_id': 1, 'season': '2025-26'}, self.now)['players'], [{'PLAYER_ID': 7}])
+        with patch('app.player_detail', return_value={'games': [{'PTS': 25}], 'l7_avg': {'PTS': 25}}):
+            self.assertEqual(s.handle('player', {'player_id': 7, 'season': '2025-26'}, self.now)['l7_avg']['PTS'], 25)
+        with patch('app.chat', return_value={'reply': 'OK', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
+            self.assertEqual(s.handle('chat', {'message': 'Hello'}, self.now)['reply'], 'OK')
+
+        from validation import evaluate_props
+        prop_rows = [
+            dict(id='p1', market='PTS', side='Over', line=20.5, odds=1.80, actual=24,
+                 captured='2026-12-21T00:00Z', tip='2026-12-22T00:00Z', final='2026-12-22T03:00Z'),
+            dict(id='p2', market='PTS', side='At least', line=20, odds=1.50, actual=19,
+                 captured='2026-12-21T00:00Z', tip='2026-12-22T00:00Z', final='2026-12-22T03:00Z'),
+            dict(id='p3', market='REB', side='Over', line=10, odds=1.90, actual=10,
+                 captured='2026-12-21T00:00Z', tip='2026-12-22T00:00Z', final='2026-12-22T03:00Z'),
+        ]
+        summary = evaluate_props(prop_rows)
+        self.assertEqual(summary['PTS']['n'], 2)
+        self.assertEqual(summary['PTS']['hits'], 1)
+        self.assertAlmostEqual(summary['PTS']['hit_rate'], 0.5)
+        self.assertEqual(summary['REB']['pushes'], 1)
+        with self.assertRaises(ValueError):
+            evaluate_props([prop_rows[0], prop_rows[0]])
+        with self.assertRaises(ValueError):
+            evaluate_props([dict(prop_rows[0], captured='2026-12-22T00:00Z')])

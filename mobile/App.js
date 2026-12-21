@@ -40,6 +40,8 @@ import {
   statusStyles,
 } from "./src/ui";
 import Game from "./src/Game";
+import Stats from "./src/Stats";
+import Chat from "./src/Chat";
 
 const empty = {
   player: "",
@@ -359,6 +361,8 @@ export default function App() {
     [error, fail] = useState(""),
     [day, date] = useState(today);
   const [storageError, warn] = useState(stored.failed);
+  const [code, setCode] = useState("");
+  const [chatContext, setChatContext] = useState(null);
   const scroll = useRef();
 
   useEffect(() => {
@@ -798,11 +802,53 @@ export default function App() {
 
               <View
                 style={{
+                  display: tab === "Stats" ? "flex" : "none",
+                  gap: spacing.cardGap,
+                }}
+              >
+                <Stats
+                  code={code}
+                  setCode={setCode}
+                  onPrefillProp={(prefill) => {
+                    edit({ ...empty, ...prefill, verified: false });
+                    fail("");
+                    go("Entry");
+                  }}
+                  onAskPlayer={(ctx) => {
+                    setChatContext(ctx);
+                    go("Chat");
+                  }}
+                />
+              </View>
+
+              <View
+                style={{
                   display: tab === "Game" ? "flex" : "none",
                   gap: spacing.cardGap,
                 }}
               >
-                <Game />
+                <Game
+                  code={code}
+                  setCode={setCode}
+                  onAskPlayer={(ctx) => {
+                    setChatContext(ctx);
+                    go("Chat");
+                  }}
+                />
+              </View>
+
+              <View
+                style={{
+                  display: tab === "Chat" ? "flex" : "none",
+                  gap: spacing.cardGap,
+                }}
+              >
+                <Chat
+                  code={code}
+                  setCode={setCode}
+                  context={chatContext}
+                  onClearContext={() => setChatContext(null)}
+                />
               </View>
 
               {tab === "Settings" && (
@@ -891,7 +937,7 @@ export default function App() {
             </ScrollView>
 
             <NavDock
-              items={["Board", "Game", "Settings"]}
+              items={["Board", "Stats", "Game", "Chat", "Settings"]}
               value={tab}
               onChange={go}
             />

@@ -18,6 +18,15 @@ def handle(action, body, now, sessions=sessions):
     for sid, entry in list(sessions.items()):
         if now >= entry['until']:
             del sessions[sid]
+    if action == 'teams':
+        return dict(teams=app.league_teams(body.get('season') or '2025-26'))
+    if action == 'roster':
+        return dict(players=app.team_roster_stats(body['team_id'], body.get('season') or '2025-26'))
+    if action == 'player':
+        return app.player_detail(body['player_id'], body.get('season') or '2025-26')
+    if action == 'chat':
+        return app.chat(body.get('message', ''), history=body.get('history'),
+                        context=body.get('context'), search=bool(body.get('search')))
     if action == 'stats':
         home, away, season, tip = (body[k] for k in ('home','away','season','tip'))
         start = app.validate(home, away, season, tip, now)
@@ -67,14 +76,16 @@ class Handler(BaseHTTPRequestHandler):
         if not secrets.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+pairing).encode()):
             return self.reply(401, dict(error='Check pairing code'))
         try:
+            action = self.path[1:]
             size = int(self.headers.get('Content-Length',0))
-            if not 0 < size <= 4096:
+            if not 0 < size <= 32768:
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
-            result = handle(self.path[1:],body,datetime.now(timezone.utc))
+            result = handle(action,body,datetime.now(timezone.utc))
             now = datetime.now(timezone.utc)
-            if now >= sessions[result.get('id',body.get('id'))]['until']:
-                raise ValueError()
+            if action in ('stats','report','forecast'):
+                if now >= sessions[result.get('id',body.get('id'))]['until']:
+                    raise ValueError()
             result['received'] = now.isoformat()
         except ImportError:
             return self.reply(503,dict(error='Install backend requirements first'))
