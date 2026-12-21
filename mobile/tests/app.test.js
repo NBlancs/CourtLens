@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { check, install } = require("../src/update");
+const { check, install, compareVersions, parseGitHubRelease, checkGitHubRelease } = require("../src/update");
 const { board, grade } = require("../src/model");
 const p = {
   player: "A",
@@ -118,4 +118,52 @@ test("teammate warning includes a returning player and avoids double exposure", 
   ]);
   assert.equal(b.singles.length, 1);
   assert.ok(b.teammates.length);
+});
+
+test("GitHub release parser and version comparator work for in-app updates", async () => {
+  assert.ok(compareVersions("1.2.0", "1.1.0") > 0);
+  assert.equal(compareVersions("1.1.0", "1.1.0"), 0);
+  assert.ok(compareVersions("1.0.9", "1.1.0") < 0);
+
+  const parsed = parseGitHubRelease({
+    tag_name: "v1.2.0",
+    name: "CourtLens v1.2.0",
+    body: "## What's Changed\n- Live schedule",
+    html_url: "https://github.com/NBlancs/CourtLens/releases/tag/v1.2.0",
+    assets: [
+      {
+        name: "CourtLens-v1.2.0.apk",
+        browser_download_url: "https://github.com/NBlancs/CourtLens/releases/download/v1.2.0/CourtLens-v1.2.0.apk",
+        size: 25165824,
+      },
+    ],
+  });
+  assert.equal(parsed.version, "1.2.0");
+  assert.equal(parsed.apkName, "CourtLens-v1.2.0.apk");
+  assert.equal(parsed.apkSize, 25165824);
+
+  const avail = await checkGitHubRelease("1.1.0", async () => ({
+    ok: true,
+    json: async () => ({
+      tag_name: "v1.2.0",
+      name: "CourtLens v1.2.0",
+      body: "Release notes here",
+      html_url: "https://github.com/NBlancs/CourtLens/releases/tag/v1.2.0",
+      assets: [],
+    }),
+  }));
+  assert.equal(avail.status, "available");
+  assert.equal(avail.notes, "Release notes here");
+
+  const current = await checkGitHubRelease("1.2.0", async () => ({
+    ok: true,
+    json: async () => ({
+      tag_name: "v1.2.0",
+      name: "CourtLens v1.2.0",
+      body: "Release notes here",
+      html_url: "https://github.com/NBlancs/CourtLens/releases/tag/v1.2.0",
+      assets: [],
+    }),
+  }));
+  assert.equal(current.status, "up-to-date");
 });

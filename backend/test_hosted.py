@@ -207,21 +207,52 @@ class Hosted(unittest.TestCase):
     @patch('main.reserve', return_value=True)
     def test_hosted_stateless_routes(self, reserve):
         with patch('app.league_teams', return_value=[{'TEAM_ID': 1, 'TEAM_ABBREVIATION': 'BOS'}]):
-            r = self.client.post('/teams', headers=self.headers, json={'season': '2025-26'})
+            r = self.client.post('/teams', json={'season': '2026-27'})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.headers.get('cache-control'), 'no-store')
             self.assertIn('received', r.json())
         with patch('app.team_roster_stats', return_value=[{'PLAYER_ID': 20}]):
-            r = self.client.post('/roster', headers=self.headers, json={'team_id': 1, 'season': '2025-26'})
+            r = self.client.post('/roster', json={'team_id': 1})
             self.assertEqual(r.status_code, 200)
         with patch('app.player_detail', return_value={'games': [], 'l7_avg': {}}):
-            r = self.client.post('/player', headers=self.headers, json={'player_id': 20, 'season': '2025-26'})
+            r = self.client.post('/player', json={'player_id': 20})
             self.assertEqual(r.status_code, 200)
+        with patch('app.league_schedule', return_value={'date': '2026-12-21', 'season': '2026-27', 'games': []}):
+            r = self.client.post('/schedule', json={})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()['season'], '2026-27')
         with patch('app.chat', return_value={'reply': 'Answer', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
             r = self.client.post('/chat', headers=self.headers, json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'search': False})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()['reply'], 'Answer')
         self.assertEqual(self.client.post('/chat', json={'message': 'Hi'}).status_code, 401)
+        self.assertEqual(self.client.post('/stats', json={}).status_code, 401)
         self.assertEqual(self.client.post('/chat', headers=self.headers, json={'message': 'x' * 2001}).status_code, 400)
         with patch('main.reserve', return_value=False):
-            self.assertEqual(self.client.post('/teams', headers=self.headers, json={'season': '2025-26'}).status_code, 429)
+            self.assertEqual(self.client.post('/teams', json={'season': '2026-27'}).status_code, 429)
+
+    def test_current_season_and_league_schedule(self):
+        self.assertEqual(app.current_season(datetime(2026, 12, 21, tzinfo=timezone.utc)), '2026-27')
+        self.assertEqual(app.current_season(datetime(2026, 4, 10, tzinfo=timezone.utc)), '2025-26')
+        sb_payload = {
+            'scoreboard': {
+                'gameDate': '2026-12-21',
+                'games': [
+                    {
+                        'gameId': '0022600410',
+                        'gameStatusText': '7:30 pm ET',
+                        'gameTimeUTC': '2026-12-22T00:30:00Z',
+                        'awayTeam': {'teamId': 1610612752, 'teamTricode': 'NYK', 'teamName': 'Knicks', 'wins': 18, 'losses': 10, 'score': 0},
+                        'homeTeam': {'teamId': 1610612738, 'teamTricode': 'BOS', 'teamName': 'Celtics', 'wins': 21, 'losses': 7, 'score': 0},
+                    }
+                ],
+            }
+        }
+        with patch('nba_api.live.nba.endpoints.scoreboard.ScoreBoard') as sb:
+            sb.return_value.get_dict.return_value = sb_payload
+            sched = app.league_schedule()
+        self.assertEqual(sched['date'], '2026-12-21')
+        self.assertEqual(len(sched['games']), 1)
+        self.assertEqual(sched['games'][0]['away']['tricode'], 'NYK')
+        self.assertEqual(sched['games'][0]['home']['tricode'], 'BOS')
+        self.assertEqual(sched['games'][0]['status'], '7:30 pm ET')

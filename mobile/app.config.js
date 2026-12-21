@@ -5,11 +5,11 @@ if (projectId && !cert)
 module.exports = {
   name: "CourtLens",
   slug: "courtlens",
-  version: "1.0.0",
+  version: "1.1.0",
   orientation: "portrait",
   userInterfaceStyle: "dark",
   backgroundColor: "#0A0C09",
-  android: { package: "com.courtlens.mobile" },
+  android: { package: "com.courtlens.mobile", versionCode: 2 },
   ios: { bundleIdentifier: "com.courtlens.mobile" },
   runtimeVersion: { policy: "fingerprint" },
   updates: projectId

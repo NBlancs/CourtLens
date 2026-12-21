@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { View } from "react-native";
+import { ArrowUpRight, Sparkles, User } from "lucide-react-native";
 import {
   T,
   Card,
@@ -106,18 +107,21 @@ export default function PlayerProfile({
         }}
       >
         <View style={{ flex: 1, gap: 2 }}>
-          <T
-            display
-            bold
-            uppercase
-            size={12}
-            letterSpacing={0.6}
-            color={colors.accent}
-          >
-            {teamLabel || "NBA"}
-            {player.NUM ? ` · #${player.NUM}` : ""}
-            {player.POSITION ? ` · ${player.POSITION}` : ""}
-          </T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <User size={12} color={colors.accent} strokeWidth={2.2} />
+            <T
+              display
+              bold
+              uppercase
+              size={12}
+              letterSpacing={0.6}
+              color={colors.accent}
+            >
+              {teamLabel || "NBA"}
+              {player.NUM ? ` · #${player.NUM}` : ""}
+              {player.POSITION ? ` · ${player.POSITION}` : ""}
+            </T>
+          </View>
           <T display bold size={22} color={colors.textPrimary}>
             {player.PLAYER_NAME}
           </T>
@@ -316,6 +320,7 @@ export default function PlayerProfile({
           <Button
             primary
             pill
+            icon={ArrowUpRight}
             onPress={() =>
               onPrefillProp({
                 player: player.PLAYER_NAME,
@@ -332,6 +337,7 @@ export default function PlayerProfile({
         {onAskPlayer && (
           <Button
             pill
+            icon={Sparkles}
             onPress={() =>
               onAskPlayer({
                 label: `${player.PLAYER_NAME} (${teamLabel || "NBA"})`,

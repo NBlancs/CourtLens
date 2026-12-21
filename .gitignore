@@ -30,6 +30,9 @@ dist/
 web-build/
 build/
 coverage/
+release/
+mobile/android/
+mobile/ios/
 *.apk
 *.aab
 *.ipa

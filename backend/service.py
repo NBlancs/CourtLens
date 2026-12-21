@@ -7,6 +7,7 @@ import app
 
 sessions = {}
 pairing = secrets.token_urlsafe(9)
+PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule')
 
 
 def team_ids():
@@ -19,11 +20,16 @@ def handle(action, body, now, sessions=sessions):
         if now >= entry['until']:
             del sessions[sid]
     if action == 'teams':
-        return dict(teams=app.league_teams(body.get('season') or '2025-26'))
+        season = body.get('season') or app.current_season(now)
+        return dict(season=season, teams=app.league_teams(season))
     if action == 'roster':
-        return dict(players=app.team_roster_stats(body['team_id'], body.get('season') or '2025-26'))
+        season = body.get('season') or app.current_season(now)
+        return dict(season=season, players=app.team_roster_stats(body['team_id'], season))
     if action == 'player':
-        return app.player_detail(body['player_id'], body.get('season') or '2025-26')
+        season = body.get('season') or app.current_season(now)
+        return app.player_detail(body['player_id'], season)
+    if action == 'schedule':
+        return app.league_schedule()
     if action == 'chat':
         return app.chat(body.get('message', ''), history=body.get('history'),
                         context=body.get('context'), search=bool(body.get('search')))
@@ -73,10 +79,11 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {})
 
     def do_POST(self):
-        if not secrets.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+pairing).encode()):
+        action = self.path[1:]
+        if action not in PUBLIC_ACTIONS and not secrets.compare_digest(
+                self.headers.get('Authorization','').encode(), ('Bearer '+pairing).encode()):
             return self.reply(401, dict(error='Check pairing code'))
         try:
-            action = self.path[1:]
             size = int(self.headers.get('Content-Length',0))
             if not 0 < size <= 32768:
                 raise ValueError()

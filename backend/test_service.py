@@ -36,11 +36,15 @@ class Mobile(unittest.TestCase):
 
     def test_stateless_service_handlers_and_prop_validation(self):
         with patch('app.league_teams', return_value=[{'TEAM_ID': 1}]):
-            self.assertEqual(s.handle('teams', {'season': '2025-26'}, self.now)['teams'], [{'TEAM_ID': 1}])
+            self.assertEqual(s.handle('teams', {'season': '2026-27'}, self.now)['teams'], [{'TEAM_ID': 1}])
         with patch('app.team_roster_stats', return_value=[{'PLAYER_ID': 7}]):
-            self.assertEqual(s.handle('roster', {'team_id': 1, 'season': '2025-26'}, self.now)['players'], [{'PLAYER_ID': 7}])
+            self.assertEqual(s.handle('roster', {'team_id': 1, 'season': '2026-27'}, self.now)['players'], [{'PLAYER_ID': 7}])
         with patch('app.player_detail', return_value={'games': [{'PTS': 25}], 'l7_avg': {'PTS': 25}}):
-            self.assertEqual(s.handle('player', {'player_id': 7, 'season': '2025-26'}, self.now)['l7_avg']['PTS'], 25)
+            self.assertEqual(s.handle('player', {'player_id': 7, 'season': '2026-27'}, self.now)['l7_avg']['PTS'], 25)
+        with patch('app.league_schedule', return_value={'date': '2026-12-21', 'season': '2026-27', 'games': []}):
+            self.assertEqual(s.handle('schedule', {}, self.now)['season'], '2026-27')
+        self.assertIn('schedule', s.PUBLIC_ACTIONS)
+        self.assertIn('teams', s.PUBLIC_ACTIONS)
         with patch('app.chat', return_value={'reply': 'OK', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
             self.assertEqual(s.handle('chat', {'message': 'Hello'}, self.now)['reply'], 'OK')
 

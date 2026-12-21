@@ -1,6 +1,14 @@
 import React, { useState } from "react";
 import { View, Linking, Pressable } from "react-native";
 import {
+  Bot,
+  ExternalLink,
+  Globe,
+  Send,
+  Sparkles,
+  Trash2,
+} from "lucide-react-native";
+import {
   T,
   Card,
   Field,
@@ -96,16 +104,19 @@ export default function Chat({
   return (
     <>
       <Card variant="hero">
-        <T
-          display
-          bold
-          uppercase
-          size={12}
-          letterSpacing={1}
-          color={colors.accent}
-        >
-          DeepSeek LLM · Research Assistant ({hosted ? "Hosted" : "Local"})
-        </T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Sparkles size={14} color={colors.accent} strokeWidth={2.2} />
+          <T
+            display
+            bold
+            uppercase
+            size={12}
+            letterSpacing={1}
+            color={colors.accent}
+          >
+            DeepSeek LLM · Research Assistant ({hosted ? "Hosted" : "Local"})
+          </T>
+        </View>
         <T display bold size={22} color={colors.textPrimary}>
           CourtLens Chat
         </T>
@@ -124,6 +135,7 @@ export default function Chat({
         <View style={row}>
           <Button
             pill
+            icon={Globe}
             active={webSearch}
             onPress={() => setWebSearch(!webSearch)}
           >
@@ -132,6 +144,7 @@ export default function Chat({
           {messages.length > 0 && (
             <Button
               pill
+              icon={Trash2}
               destructive
               onPress={() => {
                 setMessages([]);
@@ -205,16 +218,19 @@ export default function Chat({
         ) : (
           <Card key={idx}>
             <View style={{ ...row, justifyContent: "space-between" }}>
-              <T
-                display
-                bold
-                uppercase
-                size={12}
-                letterSpacing={0.8}
-                color={colors.accent}
-              >
-                DeepSeek
-              </T>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Bot size={14} color={colors.accent} strokeWidth={2.2} />
+                <T
+                  display
+                  bold
+                  uppercase
+                  size={12}
+                  letterSpacing={0.8}
+                  color={colors.accent}
+                >
+                  DeepSeek
+                </T>
+              </View>
               {m.searched && (
                 <Badge label="Web Search" tone="hit" style={{ paddingVertical: 3 }} />
               )}
@@ -247,8 +263,10 @@ export default function Chat({
                   <Pressable
                     key={url}
                     onPress={() => Linking.openURL(url).catch(() => {})}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
                   >
-                    <T selectable size={12} color={colors.accent}>
+                    <ExternalLink size={12} color={colors.accent} />
+                    <T selectable size={12} color={colors.accent} style={{ flex: 1 }}>
                       {url}
                     </T>
                   </Pressable>
@@ -274,6 +292,7 @@ export default function Chat({
         <Button
           primary
           pill
+          icon={Send}
           disabled={busy || !draft.trim()}
           onPress={() => send()}
         >

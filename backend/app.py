@@ -10,10 +10,15 @@ from pathlib import Path
 if not os.getenv("VERCEL"):
     load_dotenv(Path(__file__).with_name(".env"))
 
+def current_season(now=None):
+    dt=now or datetime.now(timezone.utc)
+    start=dt.year if dt.month>=10 else dt.year-1
+    return f'{start:04}-{(start+1)%100:02}'
+
 def validate_season(season):
     year=int(season[:4])
     if season!=f'{year:04}-{(year+1)%100:02}':
-        raise ValueError('Use a season like 2025-26')
+        raise ValueError('Use a season like 2026-27')
     return season
 
 def validate(home,away,season,tip,now):
@@ -61,8 +66,8 @@ def stats(ids,season):
     players=leaguedashplayerstats.LeagueDashPlayerStats(**kw).get_normalized_dict()['LeagueDashPlayerStats']
     return snapshot(teams,players,ids)
 
-def league_teams(season='2025-26'):
-    validate_season(season)
+def league_teams(season=None):
+    season=validate_season(season or current_season())
     from nba_api.stats.static import teams
     from nba_api.stats.endpoints import leaguedashteamstats
     abbr={t['id']:t['abbreviation'] for t in teams.get_teams()}
@@ -76,8 +81,35 @@ def league_teams(season='2025-26'):
             out.append(item)
     return sorted(out,key=lambda t:(t['TEAM_ABBREVIATION'],t['TEAM_NAME']))
 
-def team_roster_stats(team_id,season='2025-26'):
-    validate_season(season)
+def league_schedule():
+    from nba_api.live.nba.endpoints import scoreboard
+    raw=scoreboard.ScoreBoard(timeout=15).get_dict()
+    board=raw.get('scoreboard',{}) if isinstance(raw,dict) else {}
+    date=board.get('gameDate') or datetime.now(timezone.utc).date().isoformat()
+    def side(team):
+        t=team or {}
+        return dict(
+            teamId=t.get('teamId'),
+            tricode=t.get('teamTricode',''),
+            name=t.get('teamName',''),
+            wins=int(t.get('wins') or 0),
+            losses=int(t.get('losses') or 0),
+            score=int(t.get('score') or 0),
+        )
+    games=[
+        dict(
+            gameId=str(g.get('gameId','')),
+            status=g.get('gameStatusText',''),
+            tipUtc=g.get('gameTimeUTC',''),
+            away=side(g.get('awayTeam')),
+            home=side(g.get('homeTeam')),
+        )
+        for g in board.get('games',[])
+    ]
+    return dict(date=date,season=current_season(),games=games)
+
+def team_roster_stats(team_id,season=None):
+    season=validate_season(season or current_season())
     tid=int(team_id)
     from nba_api.stats.endpoints import leaguedashplayerstats,commonteamroster
     raw=leaguedashplayerstats.LeagueDashPlayerStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashPlayerStats']
@@ -110,8 +142,8 @@ def team_roster_stats(team_id,season='2025-26'):
             p['AGE']=info['AGE']
     return out
 
-def player_detail(player_id,season='2025-26'):
-    validate_season(season)
+def player_detail(player_id,season=None):
+    season=validate_season(season or current_season())
     pid=int(player_id)
     from nba_api.stats.endpoints import playergamelog
     raw=playergamelog.PlayerGameLog(player_id=pid,season=season,timeout=20).get_normalized_dict()['PlayerGameLog']

@@ -5,9 +5,23 @@ import {
   StatusBar,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import * as Updates from "expo-updates";
+import {
+  BarChart3,
+  Download,
+  ExternalLink,
+  LayoutDashboard,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  ShieldBan,
+  SlidersHorizontal,
+  Swords,
+} from "lucide-react-native";
 import { useFonts } from "expo-font";
 import {
   BarlowCondensed_600SemiBold,
@@ -21,7 +35,11 @@ import {
   Barlow_700Bold,
 } from "@expo-google-fonts/barlow";
 import { read, save } from "./src/storage";
-import { check, install } from "./src/update";
+import {
+  APP_VERSION,
+  RELEASES_PAGE_URL,
+  checkGitHubRelease,
+} from "./src/update";
 import { board, key, grade, parseLog } from "./src/model";
 import { sample } from "./src/sample";
 import {
@@ -293,38 +311,133 @@ function Slip({ b }) {
 }
 
 function Update() {
-  const [state, set] = useState("idle");
-  async function run() {
-    set("busy");
+  const [phase, setPhase] = useState("idle");
+  const [release, setRelease] = useState(null);
+  const [err, setErr] = useState("");
+
+  async function runCheck() {
+    setPhase("checking");
+    setErr("");
     try {
-      if (state === "available") {
-        await install(Updates);
-        set("current");
-      } else set(await check(Updates));
-    } catch {
-      set("failed");
+      const res = await checkGitHubRelease(APP_VERSION);
+      setRelease(res);
+      setPhase(res.status);
+    } catch (e) {
+      setErr(e?.message || "Unable to reach GitHub Releases.");
+      setPhase("error");
     }
   }
+
+  const sizeMb = release?.apkSize
+    ? `${Math.max(1, Math.round(release.apkSize / 1024 / 1024))} MB`
+    : "";
+
   return (
-    <Card>
-      <T display bold size={20} color={colors.textPrimary}>
-        CourtLens 1.0.0
+    <Card variant={phase === "available" ? "ranked" : "default"}>
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Download size={18} color={colors.accent} strokeWidth={2.2} />
+          <T display bold size={20} color={colors.textPrimary}>
+            CourtLens v{APP_VERSION}
+          </T>
+        </View>
+        {release?.version && (
+          <Badge
+            label={`v${release.version}`}
+            sublabel={phase === "available" ? "Update" : "Latest"}
+            tone={phase === "available" ? "hit" : "push"}
+            style={{ paddingVertical: 4 }}
+          />
+        )}
+      </View>
+      <T size={13} color={colors.textSecondary}>
+        GitHub Releases · NBlancs/CourtLens
       </T>
-      <T size={14} color={colors.textSecondary}>
-        {
-          {
-            idle: "Check for a compatible update.",
-            busy: "Working…",
-            available: "Update ready. Restarting clears unsaved entries.",
-            disabled: "Updates require a configured native release build.",
-            failed: "Update failed. Your current version is still active.",
-            current: "Up to date.",
-          }[state]
-        }
-      </T>
-      <Button pill disabled={state === "busy"} onPress={run}>
-        {state === "available" ? "Install & restart" : "Check for updates"}
-      </Button>
+
+      {phase === "idle" && (
+        <T size={13} color={colors.textSecondary}>
+          Check GitHub Releases for new Android APKs and release notes.
+        </T>
+      )}
+      {phase === "checking" && (
+        <Callout tone="push">Checking GitHub Releases…</Callout>
+      )}
+      {phase === "up-to-date" && (
+        <Callout tone="hit">
+          Up to date on v{APP_VERSION}.
+          {release?.notes ? " Latest release notes shown below." : ""}
+        </Callout>
+      )}
+      {phase === "available" && (
+        <Callout tone="hit">
+          New release available: {release?.title || `v${release?.version}`}
+          {sizeMb ? ` · ${sizeMb}` : ""}
+        </Callout>
+      )}
+      {phase === "error" && <Callout tone="miss">{err}</Callout>}
+
+      {!!release?.notes && (
+        <View
+          style={{
+            backgroundColor: colors.surfaceElevated,
+            borderRadius: radii.tile,
+            borderWidth: 1,
+            borderColor: colors.borderSubtle,
+            padding: 12,
+            gap: 6,
+          }}
+        >
+          <T
+            display
+            bold
+            uppercase
+            size={11}
+            letterSpacing={0.8}
+            color={colors.accent}
+          >
+            Release Notes · v{release.version}
+          </T>
+          <T selectable size={13} color={colors.textPrimary}>
+            {release.notes}
+          </T>
+        </View>
+      )}
+
+      <View style={row}>
+        {phase === "available" && (
+          <Button
+            primary
+            pill
+            icon={Download}
+            onPress={() =>
+              Linking.openURL(
+                release?.apkUrl || release?.htmlUrl || RELEASES_PAGE_URL,
+              ).catch(() => {})
+            }
+          >
+            {`Download APK (v${release?.version || APP_VERSION})`}
+          </Button>
+        )}
+        <Button
+          pill
+          icon={RefreshCw}
+          disabled={phase === "checking"}
+          onPress={runCheck}
+        >
+          {phase === "checking" ? "Checking…" : "Check for updates"}
+        </Button>
+        <Button
+          pill
+          icon={ExternalLink}
+          onPress={() =>
+            Linking.openURL(release?.htmlUrl || RELEASES_PAGE_URL).catch(
+              () => {},
+            )
+          }
+        >
+          View on GitHub
+        </Button>
+      </View>
     </Card>
   );
 }
@@ -493,13 +606,14 @@ export default function App() {
               <Button
                 primary
                 pill
+                icon={Plus}
                 onPress={() => {
                   edit(empty);
                   fail("");
                   go("Entry");
                 }}
               >
-                ＋ Add prop
+                Add prop
               </Button>
             </View>
 
@@ -807,8 +921,6 @@ export default function App() {
                 }}
               >
                 <Stats
-                  code={code}
-                  setCode={setCode}
                   onPrefillProp={(prefill) => {
                     edit({ ...empty, ...prefill, verified: false });
                     fail("");
@@ -854,14 +966,18 @@ export default function App() {
               {tab === "Settings" && (
                 <>
                   <Card>
-                    <T display bold size={20} color={colors.textPrimary}>
-                      Ban list
-                    </T>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <ShieldBan size={18} color={colors.accent} strokeWidth={2.2} />
+                      <T display bold size={20} color={colors.textPrimary}>
+                        Ban list
+                      </T>
+                    </View>
                     <View style={{ ...row, alignItems: "flex-end" }}>
                       <Field value={name} set={type} label="Player name" />
                       <Button
                         primary
                         pill
+                        icon={ShieldBan}
                         onPress={() => {
                           if (
                             key(name) &&
@@ -877,6 +993,7 @@ export default function App() {
                     {bans.map((n) => (
                       <Button
                         key={n}
+                        icon={RotateCcw}
                         destructive
                         onPress={() => ban(bans.filter((x) => x !== n))}
                       >
@@ -888,9 +1005,12 @@ export default function App() {
                   <Update />
 
                   <Card>
-                    <T display bold size={18} color={colors.textPrimary}>
-                      Research model
-                    </T>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <SlidersHorizontal size={18} color={colors.accent} strokeWidth={2.2} />
+                      <T display bold size={18} color={colors.textPrimary}>
+                        Research model
+                      </T>
+                    </View>
                     <View style={{ flexDirection: "row", gap: 6 }}>
                       {[
                         ["Form", "45"],
@@ -940,6 +1060,13 @@ export default function App() {
               items={["Board", "Stats", "Game", "Chat", "Settings"]}
               value={tab}
               onChange={go}
+              icons={{
+                Board: LayoutDashboard,
+                Stats: BarChart3,
+                Game: Swords,
+                Chat: MessageSquare,
+                Settings: Settings,
+              }}
             />
           </View>
         </KeyboardAvoidingView>

@@ -19,6 +19,9 @@ from store import reserve
 if not os.getenv('VERCEL'):
     load_dotenv(Path(__file__).with_name('.env'))
 
+PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule')
+
+
 def parse_origins(raw):
     return [o.strip().rstrip('/') for o in (raw or '').split(',') if o.strip()]
 
@@ -66,7 +69,7 @@ def valid_body(action, body):
         if body.get('context') is not None and len(json.dumps(body['context'])) > 4000:
             return False
         return set(body.keys()) <= {'message', 'history', 'context', 'search'}
-    if action in ('teams', 'roster', 'player'):
+    if action in PUBLIC_ACTIONS:
         if len(body) > 3:
             return False
         return all((isinstance(v, str) and len(v) <= 64) or (isinstance(v, int) and not isinstance(v, bool))
@@ -75,23 +78,25 @@ def valid_body(action, body):
 
 
 @app.post('/{action}')
-def execute(action: Literal['stats','report','forecast','teams','roster','player','chat'], body: dict,
+def execute(action: Literal['stats','report','forecast','teams','roster','player','schedule','chat'], body: dict,
             authorization: str = Header(default='')):
-    token = os.getenv('COURTLENS_ACCESS_TOKEN', '').strip()
-    if len(token) < 32:
-        return error(503, 'Access token is not configured')
-    if not secrets.compare_digest(authorization.encode(), ('Bearer '+token).encode()):
-        return error(401, 'Check the access token')
+    is_public = action in PUBLIC_ACTIONS
+    if not is_public:
+        token = os.getenv('COURTLENS_ACCESS_TOKEN', '').strip()
+        if len(token) < 32:
+            return error(503, 'Access token is not configured')
+        if not secrets.compare_digest(authorization.encode(), ('Bearer '+token).encode()):
+            return error(401, 'Check the access token')
     needs_deepseek = action in ('report', 'forecast', 'chat')
-    if not os.getenv('DATABASE_URL') or (needs_deepseek and not os.getenv('DEEPSEEK_API_KEY')):
+    if (not is_public and not os.getenv('DATABASE_URL')) or (needs_deepseek and not os.getenv('DEEPSEEK_API_KEY')):
         return error(503, 'Backend configuration incomplete')
     if not valid_body(action, body):
         return error(400, 'Invalid request fields')
     try:
-        if not reserve():
+        if os.getenv('DATABASE_URL') and not reserve():
             return error(429, 'Request limit reached. Retry next minute.')
         now = datetime.now(timezone.utc)
-        stateless = action in ('teams', 'roster', 'player', 'chat')
+        stateless = is_public or action == 'chat'
         records = {}
         if not stateless and action != 'stats':
             sid = body['id']

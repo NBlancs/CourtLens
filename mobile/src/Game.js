@@ -1,6 +1,14 @@
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
 import {
+  Activity,
+  CheckCircle2,
+  ChevronRight,
+  Search,
+  Sparkles,
+  Swords,
+} from "lucide-react-native";
+import {
   T,
   Card,
   Field,
@@ -22,7 +30,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
   const [inputs, set] = useState({
     home: "",
     away: "",
-    season: "2025-26",
+    season: "2026-27",
     tip: "",
     code: "",
   });
@@ -152,16 +160,19 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
   return (
     <>
       <Card variant="hero">
-        <T
-          display
-          bold
-          uppercase
-          size={12}
-          letterSpacing={1}
-          color={colors.accent}
-        >
-          {hosted ? "Hosted API · Vercel + Neon" : "Local Python Bridge"}
-        </T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Swords size={14} color={colors.accent} strokeWidth={2.2} />
+          <T
+            display
+            bold
+            uppercase
+            size={12}
+            letterSpacing={1}
+            color={colors.accent}
+          >
+            {hosted ? "Hosted API · Vercel + Neon" : "Local Python Bridge"}
+          </T>
+        </View>
         <T display bold size={22} color={colors.textPrimary}>
           Pregame matchup
         </T>
@@ -179,7 +190,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
         <View style={row}>
           {field("tip", "Tip with UTC offset", "2026-12-22T19:30:00-05:00")}
         </View>
-        <Button primary pill disabled={!!busy} onPress={() => run("stats")}>
+        <Button primary pill icon={Activity} disabled={!!busy} onPress={() => run("stats")}>
           Load NBA stats
         </Button>
       </Card>
@@ -257,7 +268,9 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
                       onPress={() => openPlayer(t, p)}
                       style={({ pressed }) => ({
                         minHeight: 44,
-                        justifyContent: "center",
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
                         borderRadius: radii.stripCell,
                         paddingHorizontal: 8,
                         paddingVertical: 6,
@@ -275,10 +288,15 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
                         size={13}
                         tabular
                         color={expanded ? colors.accent : colors.textPrimary}
+                        style={{ flex: 1 }}
                       >
                         {p.PLAYER_NAME} / {p.GP} · {p.MIN} · {p.PTS} · {p.REB} ·{" "}
                         {p.AST}
                       </T>
+                      <ChevronRight
+                        size={15}
+                        color={expanded ? colors.accent : colors.textMuted}
+                      />
                     </Pressable>
                   );
                 })}
@@ -294,7 +312,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               DeepSeek requests may incur charges. Check both lineups, official
               links and report times before approval.
             </T>
-            <Button disabled={!!busy} onPress={() => run("report")}>
+            <Button icon={Search} disabled={!!busy} onPress={() => run("report")}>
               Search NBA reports with DeepSeek
             </Button>
 
@@ -319,6 +337,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
                   disabled={!!busy}
                   primary
                   pill
+                  icon={CheckCircle2}
                   onPress={() => run("forecast", "reviewed")}
                 >
                   Approve report & estimate
@@ -326,7 +345,7 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               </View>
             )}
 
-            <Button disabled={!!busy} onPress={() => run("forecast", "stats")}>
+            <Button icon={Sparkles} disabled={!!busy} onPress={() => run("forecast", "stats")}>
               Estimate with stats only
             </Button>
 

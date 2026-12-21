@@ -1,6 +1,12 @@
 import React, { useState } from "react";
 import { View, Text, Pressable, TextInput, Platform } from "react-native";
 import {
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  XCircle,
+} from "lucide-react-native";
+import {
   colors,
   fonts,
   radii,
@@ -134,6 +140,7 @@ export function Card({ children, variant = "default", dark = false, style }) {
 export function Button({
   children,
   onPress,
+  icon: Icon,
   active = false,
   primary = false,
   destructive = false,
@@ -156,8 +163,10 @@ export function Button({
       style={({ pressed }) => [
         {
           minHeight: 44,
+          flexDirection: "row",
           justifyContent: "center",
           alignItems: "center",
+          gap: 7,
           paddingHorizontal: pill ? 18 : 14,
           paddingVertical: 10,
           borderRadius: pill ? radii.pill : radii.button,
@@ -169,6 +178,7 @@ export function Button({
         style,
       ]}
     >
+      {Icon && <Icon size={16} color={preset.color} strokeWidth={2.2} />}
       <T
         display
         bold
@@ -353,12 +363,23 @@ export function Badge({ label, sublabel, tone = "hit", style }) {
   );
 }
 
+const calloutIcons = {
+  warn: AlertTriangle,
+  miss: XCircle,
+  hit: CheckCircle2,
+  push: Info,
+};
+
 export function Callout({ children, tone = "warn", style }) {
   const preset = statusStyles[tone] || statusStyles.warn;
+  const Icon = calloutIcons[tone] || Info;
   return (
     <View
       style={[
         {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
           backgroundColor: preset.backgroundColor,
           borderColor: preset.borderColor,
           borderWidth: 1,
@@ -369,14 +390,15 @@ export function Callout({ children, tone = "warn", style }) {
         style,
       ]}
     >
-      <T size={13} color={preset.color} style={{ lineHeight: 19 }}>
+      <Icon size={16} color={preset.color} strokeWidth={2.1} />
+      <T size={13} color={preset.color} style={{ flex: 1, lineHeight: 19 }}>
         {children}
       </T>
     </View>
   );
 }
 
-export function NavDock({ items, value, onChange }) {
+export function NavDock({ items, value, onChange, icons = {} }) {
   return (
     <View
       style={{
@@ -404,6 +426,8 @@ export function NavDock({ items, value, onChange }) {
       >
         {items.map((item) => {
           const active = item === value;
+          const Icon = icons[item];
+          const color = active ? colors.accent : colors.textSecondary;
           return (
             <Pressable
               key={item}
@@ -414,32 +438,24 @@ export function NavDock({ items, value, onChange }) {
                 flex: 1,
                 minHeight: 44,
                 borderRadius: radii.pill,
-                flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
                 paddingHorizontal: 4,
-                gap: 4,
+                paddingVertical: 4,
+                gap: 2,
                 backgroundColor: active ? colors.accentMuted : "transparent",
                 opacity: pressed ? 0.85 : 1,
               })}
             >
-              {active && (
-                <View
-                  style={{
-                    width: 5,
-                    height: 5,
-                    borderRadius: radii.pill,
-                    backgroundColor: colors.accent,
-                  }}
-                />
-              )}
+              {Icon && <Icon size={15} color={color} strokeWidth={active ? 2.4 : 1.9} />}
               <T
                 display
                 bold
                 uppercase
-                size={12}
+                size={11}
+                lineHeight={13}
                 letterSpacing={0.4}
-                color={active ? colors.accent : colors.textSecondary}
+                color={color}
               >
                 {item}
               </T>
