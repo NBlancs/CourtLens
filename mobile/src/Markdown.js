@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { View, Text, ScrollView, Linking } from "react-native";
-import { T, colors, fonts, radii } from "./ui";
+import { T, useTheme, fonts, radii } from "./ui";
 import { parseMarkdown } from "./markdownParser";
 
 function openLink(url) {
@@ -9,7 +9,7 @@ function openLink(url) {
   }
 }
 
-function renderSpans(spans) {
+function renderSpans(spans, colors) {
   return spans.map((span, idx) => {
     if (span.kind === "bold") {
       return (
@@ -60,6 +60,7 @@ function renderSpans(spans) {
 }
 
 export default function Markdown({ content }) {
+  const { colors } = useTheme();
   const blocks = useMemo(() => parseMarkdown(content), [content]);
   if (!blocks.length) return null;
 
@@ -77,7 +78,7 @@ export default function Markdown({ content }) {
               color={block.level <= 2 ? colors.accent : colors.textPrimary}
               style={{ marginTop: idx === 0 ? 0 : 4 }}
             >
-              {renderSpans(block.spans)}
+              {renderSpans(block.spans, colors)}
             </T>
           );
         }
@@ -108,7 +109,7 @@ export default function Markdown({ content }) {
                 color={colors.textPrimary}
                 style={{ flex: 1 }}
               >
-                {renderSpans(block.spans)}
+                {renderSpans(block.spans, colors)}
               </T>
             </View>
           );
@@ -220,7 +221,7 @@ export default function Markdown({ content }) {
               }}
             >
               <T selectable size={13} lineHeight={19} color={colors.textSecondary}>
-                {renderSpans(block.spans)}
+                {renderSpans(block.spans, colors)}
               </T>
             </View>
           );
@@ -247,7 +248,7 @@ export default function Markdown({ content }) {
             lineHeight={20}
             color={colors.textPrimary}
           >
-            {renderSpans(block.spans)}
+            {renderSpans(block.spans, colors)}
           </T>
         );
       })}

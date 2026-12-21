@@ -25,7 +25,7 @@ import {
   Badge,
   Callout,
   row,
-  colors,
+  useTheme,
   radii,
   spacing,
   fonts,
@@ -52,6 +52,7 @@ function extractMatchupTeams(context) {
 }
 
 export default function Chat({ apiUrl, context, onClearContext }) {
+  const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
 

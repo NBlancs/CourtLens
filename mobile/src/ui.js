@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, Pressable, TextInput, Platform } from "react-native";
+import { View, Text, Pressable, TextInput, Platform, Linking } from "react-native";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,26 +7,25 @@ import {
   XCircle,
 } from "lucide-react-native";
 import {
-  colors,
+  themes,
   fonts,
   radii,
   spacing,
   tabular,
   type,
-  statusStyles,
-  buttonStyles,
 } from "./theme";
 
 export {
-  colors,
+  themes,
   fonts,
   radii,
   spacing,
   tabular,
   type,
-  statusStyles,
-  buttonStyles,
 };
+
+export const ThemeContext = React.createContext(themes.Dark);
+export const useTheme = () => React.useContext(ThemeContext);
 
 export const row = {
   flexDirection: "row",
@@ -61,7 +60,7 @@ function resolveFont(display, weight, bold) {
 export function T({
   children,
   size = 14,
-  color = colors.textPrimary,
+  color,
   bold = false,
   display = false,
   weight,
@@ -72,6 +71,7 @@ export function T({
   style,
   selectable = false,
 }) {
+  const { colors } = useTheme();
   return (
     <Text
       selectable={selectable}
@@ -79,7 +79,7 @@ export function T({
         {
           fontFamily: resolveFont(display, weight, bold),
           fontSize: size,
-          color,
+          color: color ?? colors.textPrimary,
           lineHeight: lineHeight ?? Math.ceil(size * (display ? 1.18 : 1.38)),
           letterSpacing:
             letterSpacing !== undefined ? letterSpacing : display ? 0.2 : 0,
@@ -94,7 +94,7 @@ export function T({
   );
 }
 
-const cardVariants = {
+const cardVariants = (colors) => ({
   default: {
     backgroundColor: colors.surface,
     borderColor: colors.borderSubtle,
@@ -115,11 +115,13 @@ const cardVariants = {
     borderColor: colors.accentMuted,
     borderWidth: 1.5,
   },
-};
+});
 
 export function Card({ children, variant = "default", dark = false, style }) {
+  const { colors } = useTheme();
   const tone = dark ? "slip" : variant;
-  const preset = cardVariants[tone] || cardVariants.default;
+  const variants = cardVariants(colors);
+  const preset = variants[tone] || variants.default;
   return (
     <View
       style={[
@@ -146,8 +148,10 @@ export function Button({
   destructive = false,
   pill = false,
   disabled = false,
+  accessibilityState,
   style,
 }) {
+  const { buttonStyles } = useTheme();
   const preset = primary
     ? buttonStyles.primary
     : destructive
@@ -158,6 +162,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ ...accessibilityState, disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -194,6 +199,7 @@ export function Button({
 }
 
 export function Field({ label, value, set, ...props }) {
+  const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 6, flexGrow: 1, flexBasis: 120 }}>
@@ -237,6 +243,7 @@ export function Field({ label, value, set, ...props }) {
 }
 
 export function Choice({ items, value, set, variant = "chips" }) {
+  const { colors } = useTheme();
   if (variant === "segmented") {
     return (
       <View
@@ -326,6 +333,7 @@ export function Choice({ items, value, set, variant = "chips" }) {
 }
 
 export function Badge({ label, sublabel, tone = "hit", style }) {
+  const { statusStyles } = useTheme();
   const preset = statusStyles[tone] || statusStyles.push;
   return (
     <View
@@ -371,6 +379,7 @@ const calloutIcons = {
 };
 
 export function Callout({ children, tone = "warn", style }) {
+  const { statusStyles } = useTheme();
   const preset = statusStyles[tone] || statusStyles.warn;
   const Icon = calloutIcons[tone] || Info;
   return (
@@ -399,6 +408,7 @@ export function Callout({ children, tone = "warn", style }) {
 }
 
 export function NavDock({ items, value, onChange, icons = {} }) {
+  const { colors } = useTheme();
   return (
     <View
       style={{
@@ -463,6 +473,41 @@ export function NavDock({ items, value, onChange, icons = {} }) {
           );
         })}
       </View>
+    </View>
+  );
+}
+
+export function PlayerStatus({ status }) {
+  if (!status || status === "Unknown") return null;
+  const tone = status === "Out" ? "miss" : status === "Available" ? "hit" : "warn";
+  return <Badge tone={tone} label={status.toUpperCase()} style={{ alignSelf: "flex-start" }} />;
+}
+
+export function AvailabilityNote({ report, home, prediction }) {
+  const { colors } = useTheme();
+  if (!report) return (
+    <Callout tone="push">
+      {prediction ? "Stats only. " : ""}No current two-team report. Player availability is unknown.
+    </Callout>
+  );
+  return (
+    <View style={{ gap: spacing.xs }}>
+      <T bold size={13}>NBA reports · {new Date(report.tip).toLocaleString()}</T>
+      {prediction && <T size={13}>
+        {home} · Stats only {report.baselineHomePct}% · With availability {prediction.homeEdgePct}%. Only OUT players are excluded from top-five scoring.
+      </T>}
+      <T size={12} color={colors.textSecondary}>
+        {Object.entries(report.published).map(([team, time]) =>
+          team + " " + new Date(time).toLocaleString()).join(" · ")}
+      </T>
+      <T size={12} color={colors.textSecondary}>
+        Checked {new Date(report.retrieved).toLocaleString()}. Unmarked players have unknown status. Verify lineups before tip.
+      </T>
+      {report.sources.map((url, i) => (
+        <Button key={url} onPress={() => Linking.openURL(url).catch(() => {})}>
+          Open NBA report {i + 1}
+        </Button>
+      ))}
     </View>
   );
 }

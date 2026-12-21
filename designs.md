@@ -14,6 +14,10 @@ This document is the single source of truth for **CourtLens**'s visual identity,
 
 ## 2. Color Palette
 
+### Appearance modes
+
+Settings offers Dark (default) and Light. Use the active theme from `useTheme()` in every screen, sheet and shared primitive. Keep the splash and launcher on the original brand colors. Light uses green-tinted surfaces, obsidian text and Court Olive actions. Dark uses brighter derived accents and secondary text for placeholders. Use the paired foreground and fill from the same semantic token set in `mobile/src/theme.js`. Test normal text, active states and status labels at a minimum contrast ratio of 4.5 to 1. Use a text label for availability in both modes.
+
 ### Core Brand Swatches
 
 | Token | Name | Hex | RGB | Primary Usage |

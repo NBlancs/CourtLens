@@ -14,10 +14,12 @@ import {
   Card,
   Choice,
   Badge,
+  AvailabilityNote,
+  PlayerStatus,
   Button,
   Callout,
   row,
-  colors,
+  useTheme,
   radii,
   spacing,
 } from "./ui";
@@ -53,6 +55,7 @@ export default function MatchupView({
   onPrefillProp,
   onAskPlayer,
 }) {
+  const { colors } = useTheme();
   const [sideTab, setSideTab] = useState("Away");
   const awayTeam = matchup?.away?.team || game?.away;
   const homeTeam = matchup?.home?.team || game?.home;
@@ -115,11 +118,12 @@ export default function MatchupView({
         )}
       </Card>
 
-      {loading && <Callout tone="push">Loading matchup rosters & prediction…</Callout>}
+      {loading && <Callout tone="push">Checking both rosters and NBA injury reports…</Callout>}
       {!!error && <Callout tone="miss">{error}</Callout>}
 
       {pred && (
         <Card variant="ranked">
+          <AvailabilityNote report={matchup.availability} home={homeCode} prediction={pred} />
           <View style={{ ...row, justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Trophy size={16} color={colors.accent} strokeWidth={2.2} />
@@ -301,13 +305,18 @@ export default function MatchupView({
                     homeTeam: homeCode,
                     tipUtc: game?.tipUtc,
                     winner: pred.predictedWinner,
+                    reports: matchup.availability || "Unknown",
+                    out: [...matchup.home.players, ...matchup.away.players]
+                      .filter((p) => p.availability === "Out").map((p) => p.PLAYER_NAME),
                     homeEdgePct: pred.homeEdgePct,
                     awayEdgePct: pred.awayEdgePct,
                     marginEstimate: pred.marginEstimate,
                     awayTopPlayers: (matchup?.away?.players || [])
+                      .filter((p) => p.availability !== "Out")
                       .slice(0, 6)
                       .map((p) => `${p.PLAYER_NAME} ${p.PTS}P/${p.REB}R/${p.AST}A`),
                     homeTopPlayers: (matchup?.home?.players || [])
+                      .filter((p) => p.availability !== "Out")
                       .slice(0, 6)
                       .map((p) => `${p.PLAYER_NAME} ${p.PTS}P/${p.REB}R/${p.AST}A`),
                   },
@@ -391,6 +400,7 @@ export default function MatchupView({
                     >
                       {p.PLAYER_NAME}
                     </T>
+                    <PlayerStatus status={p.availability} />
                     <T size={11} tabular color={colors.textSecondary}>
                       {p.NUM ? `#${p.NUM} · ` : ""}
                       {p.POSITION || "NBA"} · {p.GP} GP · {p.MIN} MIN

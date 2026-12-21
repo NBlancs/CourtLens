@@ -33,7 +33,7 @@ def handle(action, body, now, sessions=sessions):
         return app.league_schedule()
     if action == 'matchup':
         season = body.get('season') or app.current_season(now)
-        return app.matchup_preview(body['home_id'], body['away_id'], season)
+        return app.matchup_preview(body['home_id'], body['away_id'], season, body.get('tip'), now)
     if action == 'chat':
         return app.chat(body.get('message', ''), history=body.get('history'),
                         context=body.get('context'), search=bool(body.get('search')))
@@ -93,6 +93,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 32768:
                 raise ValueError()
             body = json.loads(self.rfile.read(size))
+            if require_auth and action == 'matchup' and body.get('tip') and not secrets.compare_digest(
+                    self.headers.get('Authorization','').encode(), ('Bearer '+pairing).encode()):
+                return self.reply(401, dict(error='Check pairing code'))
             result = handle(action,body,datetime.now(timezone.utc))
             now = datetime.now(timezone.utc)
             if action in ('stats','report','forecast'):

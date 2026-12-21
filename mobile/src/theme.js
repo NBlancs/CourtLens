@@ -115,57 +115,83 @@ const type = {
   },
 };
 
-const statusStyles = {
-  hit: {
-    backgroundColor: colors.hitBg,
-    borderColor: colors.hitBorder,
-    color: colors.hitText,
-  },
-  warn: {
-    backgroundColor: colors.warnBg,
-    borderColor: colors.warnBorder,
-    color: colors.warnText,
-  },
-  push: {
-    backgroundColor: colors.pushBg,
-    borderColor: colors.pushBorder,
-    color: colors.pushText,
-  },
-  miss: {
-    backgroundColor: colors.missBg,
-    borderColor: colors.missBorder,
-    color: colors.missText,
-  },
-};
+function makeTheme(colors) {
+  const statusStyles = {
+    hit: {
+      backgroundColor: colors.hitBg,
+      borderColor: colors.hitBorder,
+      color: colors.hitText,
+    },
+    warn: {
+      backgroundColor: colors.warnBg,
+      borderColor: colors.warnBorder,
+      color: colors.warnText,
+    },
+    push: {
+      backgroundColor: colors.pushBg,
+      borderColor: colors.pushBorder,
+      color: colors.pushText,
+    },
+    miss: {
+      backgroundColor: colors.missBg,
+      borderColor: colors.missBorder,
+      color: colors.missText,
+    },
+  };
 
-const buttonStyles = {
-  primary: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-    borderWidth: 0,
-    color: colors.textOnAccent,
-  },
-  secondary: {
-    backgroundColor: colors.surfaceElevated,
-    borderColor: colors.borderSubtle,
-    borderWidth: 1,
-    color: colors.textPrimary,
-  },
-  active: {
-    backgroundColor: colors.accentMuted,
-    borderColor: colors.accent,
-    borderWidth: 1.5,
-    color: colors.accent,
-  },
-  destructive: {
-    backgroundColor: colors.missBg,
-    borderColor: colors.missBorder,
-    borderWidth: 1,
-    color: colors.missText,
-  },
+  const buttonStyles = {
+    primary: {
+      backgroundColor: colors.accent,
+      borderColor: colors.accent,
+      borderWidth: 0,
+      color: colors.textOnAccent,
+    },
+    secondary: {
+      backgroundColor: colors.surfaceElevated,
+      borderColor: colors.borderSubtle,
+      borderWidth: 1,
+      color: colors.textPrimary,
+    },
+    active: {
+      backgroundColor: colors.accentMuted,
+      borderColor: colors.accent,
+      borderWidth: 1.5,
+      color: colors.accent,
+    },
+    destructive: {
+      backgroundColor: colors.missBg,
+      borderColor: colors.missBorder,
+      borderWidth: 1,
+      color: colors.missText,
+    },
+  };
+  return { colors, statusStyles, buttonStyles };
+}
+
+const themes = {
+  Dark: makeTheme({
+    ...colors,
+    textMuted: colors.textSecondary,
+    accent: "#A6CA43",
+    hitText: "#A6CA43",
+    missText: "#F48079",
+  }),
+  Light: makeTheme({
+    ...colors,
+    canvas: "#EAF0E5", surface: colors.textPrimary, surfaceElevated: "#E3EBDD",
+    surfaceSlip: "#E7EFD8", borderSubtle: "#B6C3AC", borderAccent: colors.accentMuted,
+    textPrimary: colors.canvas, textSecondary: "#394634", textMuted: "#485640",
+    accent: colors.accentMuted, accentMuted: "#DCE9C5", textOnAccent: colors.textPrimary,
+    hitBg: "#DCE9C5", hitText: colors.accentMuted, hitBorder: colors.accentMuted,
+    warnBg: "#FAEBC6", warnText: "#694900", warnBorder: "#916918",
+    pushBg: "#E3EBDD", pushText: "#394634", pushBorder: "#77886A",
+    missBg: "#FBE1DE", missText: "#812C27", missBorder: "#AE514A",
+  }),
 };
+const {statusStyles, buttonStyles} = themes.Dark;
 
 module.exports = {
+  themes,
   colors,
   fonts,
   radii,

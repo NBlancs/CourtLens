@@ -65,10 +65,11 @@ import {
   Callout,
   NavDock,
   row,
-  colors,
+  useTheme,
+  themes,
+  ThemeContext,
   radii,
   spacing,
-  statusStyles,
 } from "./src/ui";
 import Game from "./src/Game";
 import Stats from "./src/Stats";
@@ -108,6 +109,7 @@ const line = (p) =>
 const label = (p) => p.player + " · " + line(p) + " @ " + p.odds.toFixed(2);
 
 function Pick({ p }) {
+  const { colors, statusStyles } = useTheme();
   const isRanked = p.tier === "Ranked";
   return (
     <Card variant={isRanked ? "ranked" : "default"}>
@@ -270,6 +272,7 @@ function Pick({ p }) {
 }
 
 function SlipBlock({ heading, items, fallback }) {
+  const { colors } = useTheme();
   return (
     <View style={{ gap: 6 }}>
       <T
@@ -317,6 +320,7 @@ function SlipBlock({ heading, items, fallback }) {
 }
 
 function Slip({ b }) {
+  const { colors } = useTheme();
   return (
     <Card variant="slip">
       <T display bold size={20} color={colors.textPrimary}>
@@ -358,6 +362,7 @@ function useUpdateState(service = appUpdater) {
 }
 
 function Update({ state, onOpen }) {
+  const { colors } = useTheme();
   const { phase, version, title, size, percent, message, releaseUrl } = state;
   const attention =
     phase === "available" || phase === "ready" || phase === "needs-install";
@@ -512,6 +517,8 @@ export default function App() {
   }, [fontsLoaded, fontError]);
 
   const [stored] = useState(initial);
+  const [mode, setMode] = useState(stored.mode === "Light" ? "Light" : "Dark");
+  const { colors } = themes[mode];
   const [tab, select] = useState("Board"),
     [demo, preview] = useState(!stored.date);
   const [rows, change] = useState(stored.date === today() ? stored.rows : []),
@@ -629,14 +636,14 @@ export default function App() {
   }, [day]);
 
   useEffect(() => {
-    if (!stored.failed && (!demo || bans.length || stored.date || apiUrl))
+    if (!stored.failed && (!demo || bans.length || stored.date || apiUrl || mode !== stored.mode))
       try {
-        save(JSON.stringify({ rows, bans, date: day, apiUrl }));
+        save(JSON.stringify({ rows, bans, date: demo ? stored.date : day, apiUrl, mode }));
         warn(false);
       } catch {
         warn(true);
       }
-  }, [rows, bans, demo, day, apiUrl]);
+  }, [rows, bans, demo, day, apiUrl, mode]);
 
   function go(t) {
     select(t);
@@ -684,9 +691,10 @@ export default function App() {
   }
 
   return (
+    <ThemeContext.Provider value={themes[mode]}>
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <StatusBar barStyle="light-content" backgroundColor={colors.canvas} />
+        <StatusBar barStyle={mode === "Light" ? "dark-content" : "light-content"} backgroundColor={colors.canvas} />
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View
             style={{
@@ -1101,6 +1109,10 @@ export default function App() {
               {tab === "Settings" && (
                 <>
                   <Card>
+                    <T display bold size={20}>Appearance</T>
+                    <Choice items={["Dark", "Light"]} value={mode} set={setMode} variant="segmented" />
+                  </Card>
+                  <Card>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Server size={18} color={colors.accent} strokeWidth={2.2} />
                       <T display bold size={20} color={colors.textPrimary}>
@@ -1300,5 +1312,6 @@ export default function App() {
         </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
+    </ThemeContext.Provider>
   );
 }

@@ -1,5 +1,6 @@
 import { Headshot, TeamLogo } from "./Media";
-import React, { useState, useEffect } from "react";
+import { gameOptions } from "./gameOptions";
+import React, { useState, useEffect, useRef } from "react";
 import { View, Pressable } from "react-native";
 import {
   Calendar,
@@ -16,9 +17,11 @@ import {
   Button,
   Choice,
   Badge,
+  AvailabilityNote,
+  PlayerStatus,
   Callout,
   row,
-  colors,
+  useTheme,
   radii,
 } from "./ui";
 import { apiBase } from "./api";
@@ -43,6 +46,7 @@ function formatTip(tipUtc, status) {
 }
 
 export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
+  const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
 
@@ -57,6 +61,9 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
   const [matchup, setMatchup] = useState(null);
 
   const [selectedTeam, setSelectedTeam] = useState(null);
+  const matchupRequest = useRef(0);
+  const rosterRequest = useRef(0);
+  const [teamReport, setTeamReport] = useState(null);
   const [players, setPlayers] = useState([]);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
   const [detail, setDetail] = useState(null);
@@ -65,7 +72,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
 
   async function post(action, payload) {
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 35000);
+    const timer = setTimeout(() => abort.abort(), action === "matchup" ? 105000 : 35000);
     try {
       const response = await fetch(base + "/" + action, {
         method: "POST",
@@ -128,6 +135,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
   }, [base]);
 
   async function openMatchup(game) {
+    const request = ++matchupRequest.current;
     setActiveGame(game);
     setMatchup(null);
     setSelectedPlayer(null);
@@ -142,12 +150,13 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
       const data = await post("matchup", {
         home_id: homeId,
         away_id: awayId,
+        tip: game.tipUtc || "",
       });
-      setMatchup(data);
+      if (request === matchupRequest.current) setMatchup(data);
     } catch (e) {
-      setError(e.message || "Unable to load matchup preview and prediction.");
+      if (request === matchupRequest.current) setError(e.message || "Unable to load matchup preview and prediction.");
     } finally {
-      setBusy("");
+      if (request === matchupRequest.current) setBusy("");
     }
   }
 
@@ -164,18 +173,30 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
         L: team.losses ?? team.L ?? 0,
         PTS: team.PTS ?? "—",
       };
+    const request = ++rosterRequest.current;
+    setPlayers([]);
+    setTeamReport(null);
     setSelectedTeam(resolved);
     setSelectedPlayer(null);
     setDetail(null);
     setBusy("roster");
     setError("");
     try {
-      const data = await post("roster", { team_id: resolved.TEAM_ID });
-      setPlayers(data.players || []);
+      const code = resolved.TEAM_ABBREVIATION;
+      const next = gameOptions(games).find((g) => g.home === code || g.away === code);
+      const id = (abbr) => teams.find((t) => t.TEAM_ABBREVIATION === abbr)?.TEAM_ID;
+      const preview = next && id(next.home) && id(next.away)
+        ? await post("matchup", {home_id: id(next.home), away_id: id(next.away), tip: next.tip}).catch(() => null)
+        : null;
+      const roster = preview?.[next?.home === code ? "home" : "away"]?.players;
+      const list = roster?.length ? roster : (await post("roster", {team_id: resolved.TEAM_ID})).players;
+      if (request !== rosterRequest.current) return;
+      setPlayers(list || []);
+      setTeamReport(preview?.availability || null);
     } catch (e) {
-      setError(e.message || "Unable to load team roster.");
+      if (request === rosterRequest.current) setError(e.message || "Unable to load team roster.");
     } finally {
-      setBusy("");
+      if (request === rosterRequest.current) setBusy("");
     }
   }
 
@@ -205,6 +226,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
               label: ctx.label,
               data: {
                 player: p.PLAYER_NAME,
+                availability: p.availability || "Unknown",
                 team: ctx.data.team,
                 pos: p.POSITION,
                 gp: p.GP,
@@ -230,6 +252,8 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
         loading={busy === "matchup"}
         error={error}
         onClose={() => {
+          matchupRequest.current++;
+          setBusy("");
           setActiveGame(null);
           setMatchup(null);
           setSelectedPlayer(null);
@@ -350,6 +374,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
               {selectedTeam.PTS !== "—" ? ` · ${selectedTeam.PTS} PPG` : ""}
             </T>
           </View>
+          {busy !== "roster" && <AvailabilityNote report={teamReport} />}
           {busy === "roster" && (
             <Callout tone="push">Loading {season} roster stats…</Callout>
           )}
@@ -388,6 +413,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
                     >
                       {p.PLAYER_NAME}
                     </T>
+                    <PlayerStatus status={p.availability} />
                     <T size={11} tabular color={colors.textSecondary}>
                       {p.NUM ? `#${p.NUM} · ` : ""}
                       {p.POSITION || "NBA"} · {p.GP} GP · {p.MIN} MIN

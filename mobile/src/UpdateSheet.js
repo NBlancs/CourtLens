@@ -20,7 +20,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react-native";
-import { T, Button, Callout, colors, fonts, radii, spacing } from "./ui";
+import { T, Button, Callout, useTheme, fonts, radii, spacing } from "./ui";
 import { parseReleaseNotes, releaseSubtitle } from "./update";
 
 const markLogo = require("../assets/courtlens-mark.png");
@@ -29,6 +29,7 @@ const megabytes = (bytes) =>
   bytes ? `${Math.max(1, Math.round(bytes / 1024 / 1024))} MB` : "";
 
 export function ReleaseNotes({ markdown, emptyText }) {
+  const { colors } = useTheme();
   const blocks = useMemo(() => parseReleaseNotes(markdown), [markdown]);
 
   const openLink = (url) => {
@@ -191,6 +192,7 @@ export function UpdateSheet({
   onClose,
   onApplying,
 }) {
+  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [needsPermission, setNeedsPermission] = useState(false);

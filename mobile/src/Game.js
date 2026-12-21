@@ -1,10 +1,13 @@
 import { Headshot, TeamLogo } from "./Media";
-import React, { useState } from "react";
+import { gameOptions } from "./gameOptions";
+import React, { useState, useEffect } from "react";
 import { View, Pressable } from "react-native";
 import {
   Activity,
   CheckCircle2,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Search,
   Sparkles,
   Swords,
@@ -17,7 +20,7 @@ import {
   Badge,
   Callout,
   row,
-  colors,
+  useTheme,
   radii,
   spacing,
 } from "./ui";
@@ -25,13 +28,14 @@ import { apiBase } from "./api";
 import PlayerProfile from "./PlayerProfile";
 
 export default function Game({ apiUrl, onAskPlayer }) {
+  const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
 
   const [inputs, set] = useState({
     home: "",
     away: "",
-    season: "2026-27",
+    season: "",
     tip: "",
   });
 
@@ -42,6 +46,45 @@ export default function Game({ apiUrl, onAskPlayer }) {
   const [playerDetail, setPlayerDetail] = useState(null);
   const [busy, wait] = useState(""),
     [error, fail] = useState("");
+
+  const [schedule, setSchedule] = useState(null);
+  const [expanded, expand] = useState(false);
+  const [refresh, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 35000);
+    let current = true;
+    setSchedule(null);
+    fetch(base + "/schedule", {
+      method: "POST", signal: controller.signal,
+      headers: { "Content-Type": "application/json" }, body: "{}",
+    }).then(async (response) => {
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (current) setSchedule(data.games || []);
+    }).catch(() => {
+      if (current) setSchedule([]);
+    }).finally(() => clearTimeout(timer));
+    return () => { current = false; controller.abort(); clearTimeout(timer); };
+  }, [base, refresh]);
+  const options = gameOptions(schedule);
+  const selected = options.find((g) => g.tip === inputs.tip && g.home === inputs.home &&
+    g.away === inputs.away && g.season === inputs.season);
+  function chooseGame(game) {
+    set(game);
+    expand(false);
+    load(null);
+    review(null);
+    show(null);
+    setSelectedPlayer(null);
+    setPlayerDetail(null);
+    fail("");
+  }
+  function optionLabel(g) {
+    return g.away + " @ " + g.home + " - " + new Date(g.tip).toLocaleString([], {
+      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    });
+  }
 
   async function run(action, mode) {
     wait(action);
@@ -198,11 +241,31 @@ export default function Game({ apiUrl, onAskPlayer }) {
         <T size={13} color={colors.textSecondary}>
           Regular season · Next 48 hours · Official team abbreviations
         </T>
+        <Button icon={expanded ? ChevronUp : ChevronDown} disabled={!!busy}
+          accessibilityState={{ expanded }} onPress={() => expand(!expanded)}>
+          {selected ? optionLabel(selected) : "Choose an upcoming game"}
+        </Button>
+        {expanded && (
+          <View style={{ gap: spacing.sm }}>
+            <T size={12} color={colors.textSecondary}>
+              {schedule === null ? "Loading schedule..." : options.length
+                ? "Local tip times. Select a game to fill all four fields."
+                : "No eligible games loaded. Retry or enter the game manually."}
+            </T>
+            {options.map((g) => (
+              <Button key={g.tip + g.home + g.away} active={selected === g}
+                disabled={!!busy} onPress={() => chooseGame(g)}>
+                {optionLabel(g)}
+              </Button>
+            ))}
+            {schedule !== null && <Button disabled={!!busy} onPress={() => retry(refresh + 1)}>Refresh schedule</Button>}
+          </View>
+        )}
         <View style={row}>
           {field("home", "Home", "BOS")}
           {field("away", "Away", "NYK")}
         </View>
-        {(inputs.away.trim() || inputs.home.trim()) && (
+        {!!(inputs.away.trim() || inputs.home.trim()) && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <TeamLogo team={inputs.away} size={26} optional />
             <T display bold size={13} color={colors.textSecondary}>

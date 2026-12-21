@@ -1,11 +1,12 @@
 import React from "react";
 import { Image, View } from "react-native";
 import { User, Shield } from "lucide-react-native";
-import { colors, radii } from "./ui";
+import { useTheme, radii } from "./ui";
 import { playerKey, teamKey } from "./mediaLookup";
 import { teams, players } from "../assets/nba";
 
 export function TeamLogo({ team, size = 32, optional = false }) {
+  const { colors } = useTheme();
   const source = teams[teamKey(team)];
   if (!source && optional) return null;
   return source ? (
@@ -17,6 +18,7 @@ export function TeamLogo({ team, size = 32, optional = false }) {
 }
 
 export function Headshot({ player, size = 40, optional = false }) {
+  const { colors } = useTheme();
   const source = players[playerKey(player)];
   if (!source && optional) return null;
   return (

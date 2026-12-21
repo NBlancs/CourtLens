@@ -87,7 +87,10 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
 
 test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and NavDock", () => {
   const appSrc = read("App.js");
-  assert.match(appSrc, /barStyle="light-content"/);
+  assert.ok(appSrc.includes('barStyle={mode === "Light" ? "dark-content" : "light-content"}'));
+  assert.match(appSrc, /ThemeContext.Provider value=\{themes\[mode\]\}/);
+  assert.match(appSrc, /stored\.mode === "Light"/);
+  assert.match(appSrc, /save\(JSON.stringify\(.*apiUrl, mode/);
   assert.match(appSrc, /useFonts/);
   assert.match(appSrc, /BarlowCondensed_800ExtraBold/);
   assert.match(appSrc, /Barlow_500Medium/);
@@ -108,12 +111,12 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   const splashPlugin = cfg.plugins.find((p) => Array.isArray(p) && p[0] === "expo-splash-screen")[1];
   assert.equal(splashPlugin.dark.image, "./assets/courtlens-mark.png");
   assert.equal(splashPlugin.dark.backgroundColor, "#0A0C09");
-  assert.match(configSrc, /version:\s*"1\.3\.2"/);
-  assert.equal(cfg.android.versionCode, 7);
+  assert.match(configSrc, /version:\s*"1\.4\.0"/);
+  assert.equal(cfg.android.versionCode, 8);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.3.2");
+  assert.equal(pkg.version, "1.4.0");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "1.3.2");
+  assert.equal(APP_VERSION, "1.4.0");
   assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
   assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });

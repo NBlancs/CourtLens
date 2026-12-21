@@ -89,7 +89,7 @@ def valid_body(action, body):
 def execute(action: Literal['stats','report','forecast','teams','roster','player','schedule','matchup','chat'], body: dict,
             authorization: str = Header(default='')):
     is_public = action in PUBLIC_ACTIONS
-    if not is_public and require_access_token():
+    if (not is_public or (action == 'matchup' and body.get('tip'))) and require_access_token():
         token = os.getenv('COURTLENS_ACCESS_TOKEN', '').strip()
         if len(token) < 32:
             return error(503, 'Access token is not configured')

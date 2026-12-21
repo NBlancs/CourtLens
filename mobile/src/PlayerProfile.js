@@ -7,13 +7,13 @@ import {
   Card,
   Choice,
   Badge,
+  PlayerStatus,
   Button,
   Callout,
   row,
-  colors,
+  useTheme,
   radii,
   spacing,
-  statusStyles,
 } from "./ui";
 
 const num = (v) => (v === undefined || v === null || v === "" ? "—" : v);
@@ -21,6 +21,7 @@ const pct = (v) =>
   v === undefined || v === null ? "—" : `${(Number(v) * 100).toFixed(1)}%`;
 
 function StatSection({ title, items }) {
+  const { colors } = useTheme();
   return (
     <View style={{ gap: 6 }}>
       <T
@@ -77,6 +78,7 @@ export default function PlayerProfile({
   onPrefillProp,
   onAskPlayer,
 }) {
+  const { colors, statusStyles } = useTheme();
   const [view, setView] = useState("All Avg Stats");
   if (!player) return null;
 
@@ -127,6 +129,7 @@ export default function PlayerProfile({
           <T display bold size={22} color={colors.textPrimary}>
             {player.PLAYER_NAME}
           </T>
+          <PlayerStatus status={player.availability} />
           {!!bio && (
             <T size={12} color={colors.textSecondary}>
               {bio}

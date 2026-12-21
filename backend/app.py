@@ -240,7 +240,7 @@ def compute_matchup_prediction(home_team,away_team,home_players,away_players):
          'Rebounding, assists, and turnover margin discipline'),
         ('Home Court & Top-5 Depth',10,clamp(0.35+((h_top5-a_top5)/25.0)*0.65),
          f'{h_top5:.1f} top-5 PTS',f'{a_top5:.1f} top-5 PTS',
-         'Home-court advantage plus top-5 active roster scoring'),
+         'Home-court advantage plus top-5 roster scoring, excluding reported OUT players when available'),
     ]
 
     raw=sum(w*s for _,w,s,_,_,_ in factors)/100.0
@@ -282,7 +282,68 @@ def compute_matchup_prediction(home_team,away_team,home_players,away_players):
         ),
     )
 
-def matchup_preview(home_id,away_id,season=None):
+def availability_prediction(home, away, hp, ap, tip, now):
+    """Use only fresh, cited, two-team reports for the selected tip."""
+    def baseline():
+        return compute_matchup_prediction(home, away, hp, ap)
+
+    try:
+        start = datetime.fromisoformat(tip.replace('Z', '+00:00'))
+        if not now < start <= now + timedelta(hours=48):
+            return baseline(), None
+        rosters = {team['TEAM_ABBREVIATION']: players for team, players in ((home, hp), (away, ap))}
+        if len(rosters) != 2 or not all(rosters.values()):
+            return baseline(), None
+        names = {code: [p['PLAYER_NAME'] for p in players] for code, players in rosters.items()}
+        blocks = ask(
+            'Search the latest official NBA injury report and nba.com team updates for this exact '
+            'home then away matchup. Check both lineups, rest, suspensions and late changes. '
+            'Return only JSON {"tip":"exact supplied UTC tip","teams":[{"team":"tricode",'
+            '"published":"ISO timestamp with offset","source":"official cited URL",'
+            '"players":[{"name":"exact supplied roster name","status":"Out"}]}]}. '
+            'Cite both reports using web citations. Include both teams even if no injuries. '
+            'Only list expressly reported statuses Out, Doubtful, Questionable, Probable, Available. '
+            'Never infer availability. For conflicting, unsubmitted or missing reports return {}. '
+            + json.dumps(dict(tip=tip, rosters=names)), search=True)
+        evidence(blocks)
+        cited = {c['url'] for b in blocks if b.get('type') == 'text' for c in b.get('citations', [])}
+        doc = json.loads(prose(blocks))
+        if doc['tip'] != tip or len(doc['teams']) != 2:
+            raise ValueError('Wrong game')
+        updates, sources, published = {}, set(), {}
+        for team in doc['teams']:
+            code = team['team']
+            stamp = datetime.fromisoformat(team['published'].replace('Z', '+00:00'))
+            if (code not in rosters or code in updates or team['source'] not in cited
+                    or not now - timedelta(hours=24) <= stamp <= now):
+                raise ValueError('Invalid team report')
+            sources.add(team['source'])
+            published[code] = team['published']
+            updates[code] = {}
+            if not isinstance(team['players'], list):
+                raise ValueError('Invalid report')
+            for item in team['players']:
+                name, status = item['name'], item['status']
+                if (names[code].count(name) != 1 or name in updates[code]
+                        or status not in ('Out','Doubtful','Questionable','Probable','Available')):
+                    raise ValueError('Unresolved player')
+                updates[code][name] = status
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, RuntimeError, OverflowError):
+        return baseline(), None
+
+    original = baseline()
+    for code, players in rosters.items():
+        for player in players:
+            player['availability'] = updates[code].get(player['PLAYER_NAME'], 'Unknown')
+    def eligible(players):
+        return [p for p in players if p['availability'] != 'Out']
+    adjusted = compute_matchup_prediction(home, away, eligible(hp), eligible(ap))
+    return adjusted, dict(sources=sorted(sources), published=published, tip=tip,
+                          retrieved=datetime.now(timezone.utc).isoformat(),
+                          baselineHomePct=original['homeEdgePct'])
+
+
+def matchup_preview(home_id,away_id,season=None,tip=None,now=None):
     season=validate_season(season or current_season())
     hid,aid=int(home_id),int(away_id)
     if hid==aid:
@@ -339,8 +400,10 @@ def matchup_preview(home_id,away_id,season=None):
             raise
         except Exception:
             home_team,away_team,home_players,away_players=espn.matchup_data(hid,aid,season)
-    prediction=compute_matchup_prediction(home_team,away_team,home_players,away_players)
+    prediction, availability = availability_prediction(
+        home_team, away_team, home_players, away_players, tip, now or datetime.now(timezone.utc))
     return dict(
+        availability=availability,
         season=season,
         home=dict(team=home_team,players=home_players),
         away=dict(team=away_team,players=away_players),
