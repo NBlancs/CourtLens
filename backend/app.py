@@ -4,10 +4,10 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 import launcher
-from dotenv import load_dotenv
 from pathlib import Path
 
 if not os.getenv("VERCEL"):
+    from dotenv import load_dotenv
     load_dotenv(Path(__file__).with_name(".env"))
 
 def current_season(now=None):

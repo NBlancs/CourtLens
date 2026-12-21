@@ -1,7 +1,10 @@
 import os
+import subprocess
 import sys
+import tomllib
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timezone, timedelta
 from fastapi.testclient import TestClient
@@ -347,3 +350,33 @@ class Hosted(unittest.TestCase):
         self.assertEqual(preview['prediction']['predictedWinner']['tricode'], 'BOS')
         with self.assertRaises(ValueError):
             app.matchup_preview(1, 1, '2026-27')
+
+    def test_pyproject_matches_requirements_and_guards_dotenv(self):
+        backend_dir = Path(__file__).resolve().parent
+        with (backend_dir / 'pyproject.toml').open('rb') as f:
+            data = tomllib.load(f)
+        self.assertEqual(data['tool']['vercel']['entrypoint'], 'main:app')
+        self.assertEqual(data['project']['name'], 'courtlens-backend')
+        self.assertEqual(data['project']['version'], '1.1.0')
+        self.assertEqual(data['project']['requires-python'], '>=3.12')
+        reqs = [
+            line.strip()
+            for line in (backend_dir / 'requirements.txt').read_text(encoding='utf-8').splitlines()
+            if line.strip() and not line.strip().startswith('#')
+        ]
+        deps = data['project']['dependencies']
+        for req in reqs:
+            self.assertIn(req, deps)
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                '-c',
+                "import sys; sys.modules['dotenv'] = None; import app, main; assert main.app is not None",
+            ],
+            cwd=backend_dir,
+            env={**os.environ, 'VERCEL': '1'},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

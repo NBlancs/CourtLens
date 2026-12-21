@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from dotenv import load_dotenv
 from fastapi import FastAPI, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -17,6 +16,7 @@ import store
 from store import reserve
 
 if not os.getenv('VERCEL'):
+    from dotenv import load_dotenv
     load_dotenv(Path(__file__).with_name('.env'))
 
 PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule', 'matchup')
