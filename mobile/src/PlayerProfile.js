@@ -191,7 +191,7 @@ export default function PlayerProfile({
           <StatSection
             title="Fantasy & Milestones"
             items={[
-              ["NBA_FANTASY_PTS", num(player.NBA_FANTASY_PTS)],
+              ["FANTASY", num(player.NBA_FANTASY_PTS)],
               ["DD2", num(player.DD2)],
               ["TD3", num(player.TD3)],
             ]}

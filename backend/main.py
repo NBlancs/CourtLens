@@ -19,10 +19,15 @@ from store import reserve
 if not os.getenv('VERCEL'):
     load_dotenv(Path(__file__).with_name('.env'))
 
+def parse_origins(raw):
+    return [o.strip().rstrip('/') for o in (raw or '').split(',') if o.strip()]
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-if os.getenv('WEB_ORIGIN'):
-    app.add_middleware(CORSMiddleware, allow_origins=[os.environ['WEB_ORIGIN']],
-                       allow_headers=['Authorization', 'Content-Type'], allow_methods=['POST'])
+_origins = parse_origins(os.getenv('WEB_ORIGIN'))
+if _origins:
+    app.add_middleware(CORSMiddleware, allow_origins=_origins,
+                       allow_headers=['Authorization', 'Content-Type'], allow_methods=['GET', 'POST'])
 
 
 @app.get('/')

@@ -25,6 +25,11 @@ class Hosted(unittest.TestCase):
         self.assertEqual(self.client.get('/').status_code, 200)
         self.assertEqual(self.client.get('/').json(), {'service': 'CourtLens', 'status': 'online'})
         self.assertEqual(self.client.get('/health').status_code, 200)
+        self.assertEqual(
+            main.parse_origins('http://localhost:8081, https://courtlens.vercel.app'),
+            ['http://localhost:8081', 'https://courtlens.vercel.app'],
+        )
+        self.assertEqual(main.parse_origins(''), [])
         self.assertEqual(self.client.post('/stats',json={}).status_code, 401)
         with patch.dict(os.environ, COURTLENS_ACCESS_TOKEN=''):
             self.assertEqual(self.client.post('/stats',json={},headers=self.headers).status_code,503)

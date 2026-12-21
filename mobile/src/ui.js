@@ -417,7 +417,8 @@ export function NavDock({ items, value, onChange }) {
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 6,
+                paddingHorizontal: 4,
+                gap: 4,
                 backgroundColor: active ? colors.accentMuted : "transparent",
                 opacity: pressed ? 0.85 : 1,
               })}
@@ -425,8 +426,8 @@ export function NavDock({ items, value, onChange }) {
               {active && (
                 <View
                   style={{
-                    width: 6,
-                    height: 6,
+                    width: 5,
+                    height: 5,
                     borderRadius: radii.pill,
                     backgroundColor: colors.accent,
                   }}
@@ -436,8 +437,8 @@ export function NavDock({ items, value, onChange }) {
                 display
                 bold
                 uppercase
-                size={13}
-                letterSpacing={0.6}
+                size={12}
+                letterSpacing={0.4}
                 color={active ? colors.accent : colors.textSecondary}
               >
                 {item}
