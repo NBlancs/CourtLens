@@ -120,20 +120,26 @@ class Hosted(unittest.TestCase):
 
     def test_team_roster_stats_and_fallback(self):
         players = [
-            {'TEAM_ID': 1, 'PLAYER_ID': 10, 'PLAYER_NAME': 'Bench Guard', 'GP': 10, 'MIN': 12.0, 'PTS': 4.0, 'REB': 1.5, 'AST': 1.0, 'STL': 0.3, 'BLK': 0.1, 'FGA': 3.5, 'FG_PCT': 0.42, 'FG3M': 0.5, 'FG3_PCT': 0.33, 'FT_PCT': 0.8, 'TOV': 0.6, 'PLUS_MINUS': -1.0},
-            {'TEAM_ID': 1, 'PLAYER_ID': 20, 'PLAYER_NAME': 'Star Forward', 'GP': 10, 'MIN': 35.0, 'PTS': 26.5, 'REB': 8.2, 'AST': 4.9, 'STL': 1.1, 'BLK': 0.7, 'FGA': 19.2, 'FG_PCT': 0.48, 'FG3M': 3.1, 'FG3_PCT': 0.38, 'FT_PCT': 0.85, 'TOV': 2.5, 'PLUS_MINUS': 7.5},
+            {'TEAM_ID': 1, 'PLAYER_ID': 10, 'PLAYER_NAME': 'Bench Guard', 'AGE': 22.0, 'GP': 10, 'W': 8, 'L': 2, 'W_PCT': 0.8, 'MIN': 12.0, 'FGM': 1.5, 'FGA': 3.5, 'FG_PCT': 0.42, 'FG3M': 0.5, 'FG3A': 1.5, 'FG3_PCT': 0.33, 'FTM': 0.5, 'FTA': 0.6, 'FT_PCT': 0.8, 'OREB': 0.3, 'DREB': 1.2, 'REB': 1.5, 'AST': 1.0, 'TOV': 0.6, 'STL': 0.3, 'BLK': 0.1, 'BLKA': 0.2, 'PF': 1.1, 'PFD': 0.5, 'PTS': 4.0, 'PLUS_MINUS': -1.0, 'NBA_FANTASY_PTS': 9.2, 'DD2': 0, 'TD3': 0},
+            {'TEAM_ID': 1, 'PLAYER_ID': 20, 'PLAYER_NAME': 'Star Forward', 'AGE': 28.0, 'GP': 10, 'W': 8, 'L': 2, 'W_PCT': 0.8, 'MIN': 35.0, 'FGM': 9.2, 'FGA': 19.2, 'FG_PCT': 0.48, 'FG3M': 3.1, 'FG3A': 8.2, 'FG3_PCT': 0.38, 'FTM': 5.0, 'FTA': 5.9, 'FT_PCT': 0.85, 'OREB': 1.4, 'DREB': 6.8, 'REB': 8.2, 'AST': 4.9, 'TOV': 2.5, 'STL': 1.1, 'BLK': 0.7, 'BLKA': 0.6, 'PF': 2.1, 'PFD': 4.8, 'PTS': 26.5, 'PLUS_MINUS': 7.5, 'NBA_FANTASY_PTS': 48.1, 'DD2': 4, 'TD3': 1},
             {'TEAM_ID': 2, 'PLAYER_ID': 30, 'PLAYER_NAME': 'Other Team', 'GP': 10, 'MIN': 30.0, 'PTS': 20.0, 'REB': 5.0, 'AST': 5.0},
         ]
-        roster = [{'PLAYER_ID': 20, 'POSITION': 'F-G', 'NUM': '0'}]
+        roster = [{'PLAYER_ID': 20, 'POSITION': 'F-G', 'NUM': '0', 'HEIGHT': '6-8', 'WEIGHT': '210', 'AGE': 28.0, 'EXP': '8', 'SCHOOL': 'Duke'}]
         with patch('nba_api.stats.endpoints.leaguedashplayerstats.LeagueDashPlayerStats') as ep, \
              patch('nba_api.stats.endpoints.commonteamroster.CommonTeamRoster') as rep:
             ep.return_value.get_normalized_dict.return_value = {'LeagueDashPlayerStats': players}
             rep.return_value.get_normalized_dict.return_value = {'CommonTeamRoster': roster}
             res = app.team_roster_stats(1, '2025-26')
         self.assertEqual([p['PLAYER_ID'] for p in res], [20, 10])
+        for k in ('POSITION', 'NUM', 'HEIGHT', 'WEIGHT', 'AGE', 'EXP', 'SCHOOL',
+                  'W', 'L', 'W_PCT', 'FGM', 'FGA', 'FG_PCT', 'FG3M', 'FG3A', 'FG3_PCT',
+                  'FTM', 'FTA', 'FT_PCT', 'OREB', 'DREB', 'REB', 'AST', 'TOV',
+                  'STL', 'BLK', 'BLKA', 'PF', 'PFD', 'PTS', 'PLUS_MINUS',
+                  'NBA_FANTASY_PTS', 'DD2', 'TD3'):
+            self.assertIn(k, res[0])
         self.assertEqual(res[0]['POSITION'], 'F-G')
-        self.assertEqual(res[0]['NUM'], '0')
-        self.assertEqual(res[0]['FGA'], 19.2)
+        self.assertEqual(res[0]['HEIGHT'], '6-8')
+        self.assertEqual(res[0]['DD2'], 4)
         with patch('nba_api.stats.endpoints.leaguedashplayerstats.LeagueDashPlayerStats') as ep, \
              patch('nba_api.stats.endpoints.commonteamroster.CommonTeamRoster', side_effect=RuntimeError('timeout')):
             ep.return_value.get_normalized_dict.return_value = {'LeagueDashPlayerStats': players}
@@ -142,17 +148,29 @@ class Hosted(unittest.TestCase):
 
     def test_player_detail_l7_oldest_first(self):
         logs_latest_first = [
-            {'GAME_DATE': f'Apr {10 - i}, 2026', 'MATCHUP': 'BOS vs. NYK', 'WL': 'W', 'MIN': 30 + i, 'PTS': 20 + i, 'REB': 6, 'AST': 5, 'FGA': 16, 'FG_PCT': 0.5, 'FG3M': 3, 'PLUS_MINUS': 4}
-            for i in range(9)
+            {'GAME_DATE': f'Apr {12 - i}, 2026', 'MATCHUP': 'BOS vs. NYK', 'WL': 'W', 'MIN': 30 + i,
+             'FGM': 8, 'FGA': 16, 'FG_PCT': 0.5, 'FG3M': 3, 'FG3A': 7, 'FG3_PCT': 0.429,
+             'FTM': 4, 'FTA': 5, 'FT_PCT': 0.8, 'OREB': 1, 'DREB': 5, 'REB': 6,
+             'AST': 5, 'STL': 1, 'BLK': 1, 'TOV': 2, 'PF': 2, 'PTS': 20 + i, 'PLUS_MINUS': 4}
+            for i in range(12)
         ]
         with patch('nba_api.stats.endpoints.playergamelog.PlayerGameLog') as ep:
             ep.return_value.get_normalized_dict.return_value = {'PlayerGameLog': logs_latest_first}
             detail = app.player_detail(20, '2025-26')
         self.assertEqual(len(detail['games']), 7)
-        self.assertEqual(detail['games'][0]['GAME_DATE'], 'Apr 4, 2026')
-        self.assertEqual(detail['games'][-1]['GAME_DATE'], 'Apr 10, 2026')
+        self.assertEqual(detail['games'][0]['GAME_DATE'], 'Apr 6, 2026')
+        self.assertEqual(detail['games'][-1]['GAME_DATE'], 'Apr 12, 2026')
+        self.assertEqual(len(detail['recent_games']), 10)
+        self.assertEqual(detail['recent_games'][0]['GAME_DATE'], 'Apr 12, 2026')
+        self.assertEqual(detail['recent_games'][-1]['GAME_DATE'], 'Apr 3, 2026')
+        self.assertEqual(detail['season_games'], 12)
+        for k in ('FGM', 'FGA', 'FG_PCT', 'FG3M', 'FG3A', 'FG3_PCT', 'FTM', 'FTA', 'FT_PCT',
+                  'OREB', 'DREB', 'REB', 'AST', 'STL', 'BLK', 'TOV', 'PF', 'PTS', 'PLUS_MINUS', 'MIN'):
+            self.assertIn(k, detail['games'][0])
+            self.assertIn(k, detail['recent_games'][0])
+            self.assertIn(k, detail['l7_avg'])
         self.assertAlmostEqual(detail['l7_avg']['PTS'], sum(20 + i for i in range(7)) / 7, places=1)
-        self.assertIn('FGA', detail['l7_avg'])
+        self.assertAlmostEqual(detail['l7_avg']['FG_PCT'], 0.5, places=3)
 
     @patch('urllib.request.urlopen')
     def test_chat_and_citations(self, send):

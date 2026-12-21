@@ -30,6 +30,16 @@ def validate(home,away,season,tip,now):
 def rows(result,fields):
     return [{k:r[k] for k in fields.split() if k in r} for r in result]
 
+PLAYER_STAT_FIELDS = (
+    'PLAYER_ID PLAYER_NAME TEAM_ID AGE GP W L W_PCT MIN FGM FGA FG_PCT '
+    'FG3M FG3A FG3_PCT FTM FTA FT_PCT OREB DREB REB AST TOV STL BLK BLKA '
+    'PF PFD PTS PLUS_MINUS NBA_FANTASY_PTS DD2 TD3'
+)
+GAMELOG_FIELDS = (
+    'GAME_DATE MATCHUP WL MIN PTS REB OREB DREB AST STL BLK TOV PF '
+    'FGM FGA FG_PCT FG3M FG3A FG3_PCT FTM FTA FT_PCT PLUS_MINUS'
+)
+
 def snapshot(team_rows,players,ids):
     out=[]
     for i in ids:
@@ -41,7 +51,7 @@ def snapshot(team_rows,players,ids):
             raise ValueError('Missing player data')
         out.append(dict(team=rows([team],'TEAM_ID TEAM_NAME GP W L PTS REB AST PLUS_MINUS')[0],
                         players=rows(sorted(roster,key=lambda p:-p['MIN']),
-                                     'PLAYER_ID PLAYER_NAME GP MIN PTS REB AST STL BLK FGA FG_PCT FG3M FG3_PCT FT_PCT TOV PLUS_MINUS')))
+                                     PLAYER_STAT_FIELDS)))
     return out
 
 def stats(ids,season):
@@ -77,14 +87,27 @@ def team_roster_stats(team_id,season='2025-26'):
     meta={}
     try:
         r_rows=commonteamroster.CommonTeamRoster(team_id=tid,season=season,timeout=12).get_normalized_dict()['CommonTeamRoster']
-        meta={r['PLAYER_ID']:dict(POSITION=r.get('POSITION',''),NUM=str(r.get('NUM','') or '')) for r in r_rows}
+        meta={
+            r['PLAYER_ID']:dict(
+                POSITION=r.get('POSITION','') or '',
+                NUM=str(r.get('NUM','') or ''),
+                HEIGHT=r.get('HEIGHT','') or '',
+                WEIGHT=str(r.get('WEIGHT','') or ''),
+                AGE=r.get('AGE'),
+                EXP=str(r.get('EXP','') or ''),
+                SCHOOL=r.get('SCHOOL','') or '',
+            )
+            for r in r_rows
+        }
     except Exception:
         pass
-    out=rows(players,'PLAYER_ID PLAYER_NAME TEAM_ID GP MIN PTS REB AST STL BLK FGA FG_PCT FG3M FG3_PCT FT_PCT TOV PLUS_MINUS')
+    out=rows(players,PLAYER_STAT_FIELDS)
     for p in out:
         info=meta.get(p['PLAYER_ID'],{})
-        p['POSITION']=info.get('POSITION','')
-        p['NUM']=info.get('NUM','')
+        for k in ('POSITION','NUM','HEIGHT','WEIGHT','EXP','SCHOOL'):
+            p[k]=info.get(k,'')
+        if info.get('AGE') is not None:
+            p['AGE']=info['AGE']
     return out
 
 def player_detail(player_id,season='2025-26'):
@@ -92,11 +115,20 @@ def player_detail(player_id,season='2025-26'):
     pid=int(player_id)
     from nba_api.stats.endpoints import playergamelog
     raw=playergamelog.PlayerGameLog(player_id=pid,season=season,timeout=20).get_normalized_dict()['PlayerGameLog']
-    recent=list(reversed(raw[:7]))
-    games=rows(recent,'GAME_DATE MATCHUP WL MIN PTS REB AST FGA FG_PCT FG3M PLUS_MINUS')
-    keys=('MIN','PTS','REB','AST','FGA')
-    l7_avg={k:round(sum(float(g.get(k,0) or 0) for g in games)/len(games),1) for k in keys} if games else {k:0.0 for k in keys}
-    return dict(player_id=pid,season=season,games=games,l7_avg=l7_avg)
+    recent_games=rows(raw[:10],GAMELOG_FIELDS)
+    games=rows(list(reversed(raw[:7])),GAMELOG_FIELDS)
+    avg_keys=('MIN','PTS','REB','OREB','DREB','AST','STL','BLK','TOV','PF',
+              'FGM','FGA','FG3M','FG3A','FTM','FTA','PLUS_MINUS')
+    if games:
+        l7_avg={k:round(sum(float(g.get(k,0) or 0) for g in games)/len(games),1) for k in avg_keys}
+        for num_k,den_k,pct_k in (('FGM','FGA','FG_PCT'),('FG3M','FG3A','FG3_PCT'),('FTM','FTA','FT_PCT')):
+            den=sum(float(g.get(den_k,0) or 0) for g in games)
+            num=sum(float(g.get(num_k,0) or 0) for g in games)
+            l7_avg[pct_k]=round(num/den,3) if den else 0.0
+    else:
+        l7_avg={k:0.0 for k in avg_keys+('FG_PCT','FG3_PCT','FT_PCT')}
+    return dict(player_id=pid,season=season,season_games=len(raw),
+                games=games,recent_games=recent_games,l7_avg=l7_avg)
 
 def ask(prompt,search=False,system=None,messages=None):
     if not os.getenv('DEEPSEEK_API_KEY', '').strip():

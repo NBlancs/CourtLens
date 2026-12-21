@@ -11,14 +11,12 @@ import {
   colors,
   radii,
   spacing,
-  statusStyles,
 } from "./ui";
 import { apiBase } from "./api";
+import PlayerProfile from "./PlayerProfile";
 
 const base = apiBase(process.env.EXPO_PUBLIC_API_URL);
 const hosted = base.startsWith("https://");
-const pct = (v) =>
-  v === undefined || v === null ? "—" : `${(Number(v) * 100).toFixed(1)}%`;
 
 export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPlayer }) {
   const [inputs, set] = useState({
@@ -188,6 +186,16 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
 
       {stats && (
         <>
+          {selectedPlayer && (
+            <PlayerProfile
+              player={selectedPlayer}
+              teamLabel={selectedPlayer.teamName}
+              detail={playerDetail}
+              loading={busy === "player"}
+              onAskPlayer={onAskPlayer}
+            />
+          )}
+
           <Card>
             <T
               display
@@ -201,7 +209,8 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
               Season averages · {stats.received}
             </T>
             <T size={12} color={colors.textSecondary}>
-              Tap any player row to expand full shooting splits and Last 7 logs.
+              Tap any player row to view all season averages, L7 averages, and
+              recent games above.
             </T>
             {stats.data.map(({ team: t, players }) => (
               <View
@@ -242,96 +251,35 @@ export default function Game({ code: sharedCode, setCode: setSharedCode, onAskPl
                 {players.map((p) => {
                   const expanded = selectedPlayer?.PLAYER_ID === p.PLAYER_ID;
                   return (
-                    <View key={p.PLAYER_ID} style={{ gap: 6 }}>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => openPlayer(t, p)}
-                        style={({ pressed }) => ({
-                          minHeight: 44,
-                          justifyContent: "center",
-                          borderRadius: radii.stripCell,
-                          paddingHorizontal: 8,
-                          paddingVertical: 6,
-                          backgroundColor: expanded
-                            ? colors.accentMuted
-                            : colors.surface,
-                          borderWidth: 1,
-                          borderColor: expanded
-                            ? colors.accent
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.82 : 1,
-                        })}
+                    <Pressable
+                      key={p.PLAYER_ID}
+                      accessibilityRole="button"
+                      onPress={() => openPlayer(t, p)}
+                      style={({ pressed }) => ({
+                        minHeight: 44,
+                        justifyContent: "center",
+                        borderRadius: radii.stripCell,
+                        paddingHorizontal: 8,
+                        paddingVertical: 6,
+                        backgroundColor: expanded
+                          ? colors.accentMuted
+                          : colors.surface,
+                        borderWidth: 1,
+                        borderColor: expanded
+                          ? colors.accent
+                          : colors.borderSubtle,
+                        opacity: pressed ? 0.82 : 1,
+                      })}
+                    >
+                      <T
+                        size={13}
+                        tabular
+                        color={expanded ? colors.accent : colors.textPrimary}
                       >
-                        <T
-                          size={13}
-                          tabular
-                          color={expanded ? colors.accent : colors.textPrimary}
-                        >
-                          {p.PLAYER_NAME} / {p.GP} · {p.MIN} · {p.PTS} ·{" "}
-                          {p.REB} · {p.AST}
-                        </T>
-                      </Pressable>
-                      {expanded && (
-                        <View
-                          style={{
-                            gap: 8,
-                            backgroundColor: colors.surface,
-                            borderRadius: radii.stripCell,
-                            borderWidth: 1,
-                            borderColor: colors.borderAccent,
-                            padding: 10,
-                          }}
-                        >
-                          <T size={12} tabular color={colors.textSecondary}>
-                            FGA {p.FGA ?? "—"} · FG {pct(p.FG_PCT)} · 3P{" "}
-                            {pct(p.FG3_PCT)} · FT {pct(p.FT_PCT)} · STL{" "}
-                            {p.STL ?? "—"} · BLK {p.BLK ?? "—"} · TOV{" "}
-                            {p.TOV ?? "—"} · +/- {p.PLUS_MINUS ?? "—"}
-                          </T>
-                          {playerDetail &&
-                            playerDetail.games.map((g, gi) => {
-                              const preset =
-                                g.WL === "W"
-                                  ? statusStyles.hit
-                                  : statusStyles.miss;
-                              return (
-                                <View
-                                  key={gi}
-                                  style={{
-                                    flexDirection: "row",
-                                    justifyContent: "space-between",
-                                    alignItems: "center",
-                                  }}
-                                >
-                                  <T
-                                    size={12}
-                                    tabular
-                                    color={colors.textSecondary}
-                                  >
-                                    {g.GAME_DATE} · {g.MATCHUP}
-                                  </T>
-                                  <T size={12} tabular color={preset.color}>
-                                    {g.WL} {g.PTS}P / {g.REB}R / {g.AST}A
-                                  </T>
-                                </View>
-                              );
-                            })}
-                          {onAskPlayer && (
-                            <Button
-                              pill
-                              onPress={() =>
-                                onAskPlayer({
-                                  label: `${p.PLAYER_NAME} (${t.TEAM_NAME})`,
-                                  data: { team: t, player: p, l7: playerDetail },
-                                })
-                              }
-                            >
-                              Ask DeepSeek AI
-                            </Button>
-                          )}
-                        </View>
-                      )}
-                    </View>
+                        {p.PLAYER_NAME} / {p.GP} · {p.MIN} · {p.PTS} · {p.REB} ·{" "}
+                        {p.AST}
+                      </T>
+                    </Pressable>
                   );
                 })}
               </View>

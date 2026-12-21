@@ -6,20 +6,16 @@ import {
   Field,
   Button,
   Choice,
-  Badge,
   Callout,
   row,
   colors,
   radii,
-  spacing,
-  statusStyles,
 } from "./ui";
 import { apiBase } from "./api";
+import PlayerProfile from "./PlayerProfile";
 
 const base = apiBase(process.env.EXPO_PUBLIC_API_URL);
 const hosted = base.startsWith("https://");
-const pct = (v) =>
-  v === undefined || v === null ? "—" : `${(Number(v) * 100).toFixed(1)}%`;
 
 export default function Stats({
   code: sharedCode,
@@ -151,8 +147,8 @@ export default function Stats({
           Teams & Player Explorer
         </T>
         <T size={13} color={colors.textSecondary}>
-          Tap any NBA team to inspect its roster, then tap any player for full
-          season splits and Last 7 game logs.
+          Tap any NBA team to inspect its roster, then tap any player for all
+          season averages, L7 averages, and recent game box scores.
         </T>
         <Choice
           items={["2025-26", "2024-25"]}
@@ -190,200 +186,14 @@ export default function Stats({
       {!!error && <Callout tone="miss">{error}</Callout>}
 
       {selectedPlayer && (
-        <Card variant="ranked">
-          <View
-            style={{
-              ...row,
-              justifyContent: "space-between",
-              flexWrap: "nowrap",
-            }}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              <T
-                display
-                bold
-                uppercase
-                size={12}
-                letterSpacing={0.6}
-                color={colors.accent}
-              >
-                {selectedTeam?.TEAM_ABBREVIATION || "NBA"}
-                {selectedPlayer.NUM ? ` · #${selectedPlayer.NUM}` : ""}
-                {selectedPlayer.POSITION ? ` · ${selectedPlayer.POSITION}` : ""}
-              </T>
-              <T display bold size={22} color={colors.textPrimary}>
-                {selectedPlayer.PLAYER_NAME}
-              </T>
-            </View>
-            <Badge
-              label={`${selectedPlayer.GP} GP`}
-              sublabel={`${selectedPlayer.MIN} MIN`}
-              tone="hit"
-            />
-          </View>
-
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {[
-              ["PTS", selectedPlayer.PTS],
-              ["REB", selectedPlayer.REB],
-              ["AST", selectedPlayer.AST],
-              ["FGA", selectedPlayer.FGA ?? "—"],
-              ["FG%", pct(selectedPlayer.FG_PCT)],
-              ["3P%", pct(selectedPlayer.FG3_PCT)],
-              ["FT%", pct(selectedPlayer.FT_PCT)],
-              ["STL", selectedPlayer.STL ?? "—"],
-              ["BLK", selectedPlayer.BLK ?? "—"],
-              ["TOV", selectedPlayer.TOV ?? "—"],
-              ["+/-", selectedPlayer.PLUS_MINUS ?? "—"],
-            ].map(([k, v]) => (
-              <View
-                key={k}
-                style={{
-                  minWidth: 68,
-                  flexGrow: 1,
-                  backgroundColor: colors.surfaceElevated,
-                  borderRadius: radii.stripCell,
-                  borderWidth: 1,
-                  borderColor: colors.borderSubtle,
-                  alignItems: "center",
-                  paddingVertical: 7,
-                  paddingHorizontal: 6,
-                }}
-              >
-                <T
-                  display
-                  uppercase
-                  weight="600"
-                  size={10}
-                  letterSpacing={0.7}
-                  color={colors.textMuted}
-                >
-                  {k}
-                </T>
-                <T display bold tabular size={15} color={colors.textPrimary}>
-                  {v}
-                </T>
-              </View>
-            ))}
-          </View>
-
-          {busy === "player" && (
-            <Callout tone="push">Loading Last 7 game log…</Callout>
-          )}
-
-          {detail && (
-            <>
-              <View style={{ ...row, justifyContent: "space-between" }}>
-                <T
-                  display
-                  uppercase
-                  weight="600"
-                  size={11}
-                  letterSpacing={0.8}
-                  color={colors.textSecondary}
-                >
-                  Last 7 Games · Oldest to latest
-                </T>
-                <T display bold tabular size={12} color={colors.accent}>
-                  L7 AVG {detail.l7_avg.PTS} PTS · {detail.l7_avg.REB} REB ·{" "}
-                  {detail.l7_avg.AST} AST · {detail.l7_avg.FGA} FGA
-                </T>
-              </View>
-              <View style={{ gap: 6 }}>
-                {detail.games.map((g, i) => {
-                  const win = g.WL === "W";
-                  const preset = win ? statusStyles.hit : statusStyles.miss;
-                  return (
-                    <View
-                      key={i}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        backgroundColor: colors.surfaceElevated,
-                        borderRadius: radii.stripCell,
-                        borderWidth: 1,
-                        borderColor: colors.borderSubtle,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        gap: 8,
-                      }}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <T display bold size={13} color={colors.textPrimary}>
-                          {g.MATCHUP}
-                        </T>
-                        <T size={11} tabular color={colors.textMuted}>
-                          {g.GAME_DATE} · {g.MIN} MIN
-                        </T>
-                      </View>
-                      <View
-                        style={{
-                          backgroundColor: preset.backgroundColor,
-                          borderColor: preset.borderColor,
-                          borderWidth: 1,
-                          borderRadius: 6,
-                          paddingHorizontal: 7,
-                          paddingVertical: 2,
-                        }}
-                      >
-                        <T display bold size={11} color={preset.color}>
-                          {g.WL}
-                        </T>
-                      </View>
-                      <T
-                        display
-                        bold
-                        tabular
-                        size={13}
-                        color={colors.textPrimary}
-                      >
-                        {g.PTS}P · {g.REB}R · {g.AST}A · {g.FGA} FGA
-                      </T>
-                    </View>
-                  );
-                })}
-              </View>
-            </>
-          )}
-
-          <View style={row}>
-            {onPrefillProp && detail && detail.games.length === 7 && (
-              <Button
-                primary
-                pill
-                onPress={() =>
-                  onPrefillProp({
-                    player: selectedPlayer.PLAYER_NAME,
-                    team: selectedTeam?.TEAM_ABBREVIATION || "",
-                    position: (selectedPlayer.POSITION || "G").split("-")[0],
-                    games: detail.games.map((g) => g.PTS).join(", "),
-                    volume: String(detail.l7_avg.FGA ?? ""),
-                  })
-                }
-              >
-                Send L7 to PickLab
-              </Button>
-            )}
-            {onAskPlayer && (
-              <Button
-                pill
-                onPress={() =>
-                  onAskPlayer({
-                    label: `${selectedPlayer.PLAYER_NAME} (${selectedTeam?.TEAM_ABBREVIATION || "NBA"})`,
-                    data: {
-                      team: selectedTeam,
-                      player: selectedPlayer,
-                      l7: detail,
-                    },
-                  })
-                }
-              >
-                Ask DeepSeek AI
-              </Button>
-            )}
-          </View>
-        </Card>
+        <PlayerProfile
+          player={selectedPlayer}
+          teamLabel={selectedTeam?.TEAM_ABBREVIATION}
+          detail={detail}
+          loading={busy === "player"}
+          onPrefillProp={onPrefillProp}
+          onAskPlayer={onAskPlayer}
+        />
       )}
 
       {selectedTeam && (

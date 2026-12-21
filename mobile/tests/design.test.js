@@ -74,7 +74,7 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
     'barStyle="dark-content"',
   ];
 
-  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js"]) {
     const src = read(rel);
     for (const token of forbidden) {
       assert.ok(
@@ -117,4 +117,14 @@ test("Stats.js and Chat.js implement clickable NBA stats and DeepSeek chatbot", 
   const gameSrc = read("src/Game.js");
   assert.match(gameSrc, /player/);
   assert.match(gameSrc, /onAskPlayer/);
+  assert.match(gameSrc, /PlayerProfile/);
+  assert.match(statsSrc, /PlayerProfile/);
+
+  const profileSrc = read("src/PlayerProfile.js");
+  assert.match(profileSrc, /All Avg Stats/);
+  assert.match(profileSrc, /L7 Avg/);
+  assert.match(profileSrc, /Recent Games/);
+  for (const field of ["OREB", "DREB", "FG3A", "FTA", "PF", "NBA_FANTASY_PTS", "DD2", "TD3"]) {
+    assert.ok(profileSrc.includes(field), `PlayerProfile.js missing stat field: ${field}`);
+  }
 });
