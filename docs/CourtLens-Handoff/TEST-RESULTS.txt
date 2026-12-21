@@ -1,0 +1,27 @@
+test_bounds (test_app.Forecast.test_bounds) ... ok
+test_context (test_app.Forecast.test_context) ... ok
+test_invalid (test_app.Forecast.test_invalid) ... ok
+test_pair (test_app.Forecast.test_pair) ... ok
+test_cited (test_app.Search.test_cited) ... ok
+test_fabricated (test_app.Search.test_fabricated) ... ok
+test_no_search (test_app.Search.test_no_search) ... ok
+test_spoof (test_app.Search.test_spoof) ... ok
+test_wire (test_app.Search.test_wire) ... ok
+test_inputs (test_app.Stats.test_inputs) ... ok
+test_no_games (test_app.Stats.test_no_games) ... ok
+test_no_players (test_app.Stats.test_no_players) ... ok
+test_no_team (test_app.Stats.test_no_team) ... ok
+test_offset (test_app.Stats.test_offset) ... ok
+test_order_and_identity (test_app.Stats.test_order_and_identity) ... ok
+test_bad_source (test_app.Updates.test_bad_source) ... ok
+test_changed_bytes (test_app.Updates.test_changed_bytes) ... ok
+test_insecure_url (test_app.Updates.test_insecure_url) ... ok
+test_no_replay (test_app.Updates.test_no_replay) ... ok
+test_restore (test_app.Updates.test_restore) ... ok
+test_upgrade (test_app.Updates.test_upgrade) ... ok
+test_wrong_key (test_app.Updates.test_wrong_key) ... ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.009s
+
+OK

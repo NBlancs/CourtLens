@@ -1,0 +1,99 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const mobileDir = path.resolve(__dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(mobileDir, rel), "utf8");
+
+test("theme tokens match designs.md palette, typography, and radii", () => {
+  const { colors, fonts, radii, tabular } = require("../src/theme");
+
+  assert.equal(colors.canvas, "#0A0C09");
+  assert.equal(colors.surface, "#1B1F1A");
+  assert.equal(colors.accentMuted, "#2D3F0E");
+  assert.equal(colors.accent, "#8CB31D");
+
+  assert.equal(colors.surfaceElevated, "#242922");
+  assert.equal(colors.surfaceSlip, "#141A0E");
+  assert.equal(colors.borderSubtle, "#2A3027");
+  assert.equal(colors.textPrimary, "#F4F7F0");
+  assert.equal(colors.textSecondary, "#9BA695");
+  assert.equal(colors.textMuted, "#687362");
+  assert.equal(colors.textOnAccent, "#0A0C09");
+
+  assert.equal(colors.hitBg, "#2D3F0E");
+  assert.equal(colors.hitText, "#8CB31D");
+  assert.equal(colors.warnBg, "#332A10");
+  assert.equal(colors.warnText, "#E5B84B");
+  assert.equal(colors.pushBg, "#242922");
+  assert.equal(colors.pushText, "#9BA695");
+  assert.equal(colors.missBg, "#361918");
+  assert.equal(colors.missText, "#E85D56");
+
+  assert.equal(fonts.displaySemiBold, "BarlowCondensed_600SemiBold");
+  assert.equal(fonts.displayBold, "BarlowCondensed_700Bold");
+  assert.equal(fonts.displayExtraBold, "BarlowCondensed_800ExtraBold");
+  assert.equal(fonts.bodyRegular, "Barlow_400Regular");
+  assert.equal(fonts.bodyMedium, "Barlow_500Medium");
+  assert.equal(fonts.bodySemiBold, "Barlow_600SemiBold");
+  assert.equal(fonts.bodyBold, "Barlow_700Bold");
+
+  assert.deepEqual(tabular, { fontVariant: ["tabular-nums"] });
+
+  assert.equal(radii.card, 20);
+  assert.equal(radii.tile, 12);
+  assert.equal(radii.stripCell, 8);
+  assert.equal(radii.input, 12);
+  assert.equal(radii.button, 12);
+  assert.equal(radii.pill, 999);
+});
+
+test("UI source files contain zero legacy light-theme or off-palette tokens", () => {
+  const forbidden = [
+    "#F4F6FA",
+    "#13233B",
+    "#00795F",
+    "#BEF466",
+    "#DEF6EB",
+    "#FFF0CF",
+    "#FCE7E2",
+    "#D8F5E7",
+    "#EDF1F6",
+    "#F3F6F9",
+    "#DEE4EA",
+    "#728093",
+    "#CDD7E5",
+    "#DFE6EF",
+    "#96431F",
+    "#AA3122",
+    "#A52F23",
+    'backgroundColor: "white"',
+    'color="white"',
+    'color: "white"',
+    'barStyle="dark-content"',
+  ];
+
+  for (const rel of ["src/ui.js", "App.js", "src/Game.js"]) {
+    const src = read(rel);
+    for (const token of forbidden) {
+      assert.ok(
+        !src.includes(token),
+        `${rel} still contains forbidden legacy token: ${token}`,
+      );
+    }
+  }
+});
+
+test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and NavDock", () => {
+  const appSrc = read("App.js");
+  assert.match(appSrc, /barStyle="light-content"/);
+  assert.match(appSrc, /useFonts/);
+  assert.match(appSrc, /BarlowCondensed_800ExtraBold/);
+  assert.match(appSrc, /Barlow_500Medium/);
+  assert.match(appSrc, /<NavDock\b/);
+
+  const configSrc = read("app.config.js");
+  assert.match(configSrc, /userInterfaceStyle:\s*"dark"/);
+  assert.match(configSrc, /backgroundColor:\s*"#0A0C09"/);
+});

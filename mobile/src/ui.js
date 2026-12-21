@@ -1,0 +1,451 @@
+import React, { useState } from "react";
+import { View, Text, Pressable, TextInput, Platform } from "react-native";
+import {
+  colors,
+  fonts,
+  radii,
+  spacing,
+  tabular,
+  type,
+  statusStyles,
+  buttonStyles,
+} from "./theme";
+
+export {
+  colors,
+  fonts,
+  radii,
+  spacing,
+  tabular,
+  type,
+  statusStyles,
+  buttonStyles,
+};
+
+export const row = {
+  flexDirection: "row",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: spacing.sm,
+};
+
+function resolveFont(display, weight, bold) {
+  const w = weight ? String(weight) : bold ? "700" : display ? "700" : "500";
+  const family = display
+    ? w === "800"
+      ? fonts.displayExtraBold
+      : w === "600"
+        ? fonts.displaySemiBold
+        : fonts.displayBold
+    : w === "700" || w === "800"
+      ? fonts.bodyBold
+      : w === "600"
+        ? fonts.bodySemiBold
+        : w === "400"
+          ? fonts.bodyRegular
+          : fonts.bodyMedium;
+  if (Platform.OS === "web") {
+    return display
+      ? `${family}, "Arial Narrow", "Roboto Condensed", sans-serif`
+      : `${family}, system-ui, -apple-system, sans-serif`;
+  }
+  return family;
+}
+
+export function T({
+  children,
+  size = 14,
+  color = colors.textPrimary,
+  bold = false,
+  display = false,
+  weight,
+  uppercase = false,
+  letterSpacing,
+  tabular: useTabular = false,
+  lineHeight,
+  style,
+  selectable = false,
+}) {
+  return (
+    <Text
+      selectable={selectable}
+      style={[
+        {
+          fontFamily: resolveFont(display, weight, bold),
+          fontSize: size,
+          color,
+          lineHeight: lineHeight ?? Math.ceil(size * (display ? 1.18 : 1.38)),
+          letterSpacing:
+            letterSpacing !== undefined ? letterSpacing : display ? 0.2 : 0,
+          textTransform: uppercase ? "uppercase" : "none",
+        },
+        useTabular ? tabular : null,
+        style,
+      ]}
+    >
+      {children}
+    </Text>
+  );
+}
+
+const cardVariants = {
+  default: {
+    backgroundColor: colors.surface,
+    borderColor: colors.borderSubtle,
+    borderWidth: 1,
+  },
+  hero: {
+    backgroundColor: colors.surface,
+    borderColor: colors.accentMuted,
+    borderWidth: 1.5,
+  },
+  ranked: {
+    backgroundColor: colors.surface,
+    borderColor: colors.borderAccent,
+    borderWidth: 1.5,
+  },
+  slip: {
+    backgroundColor: colors.surfaceSlip,
+    borderColor: colors.accentMuted,
+    borderWidth: 1.5,
+  },
+};
+
+export function Card({ children, variant = "default", dark = false, style }) {
+  const tone = dark ? "slip" : variant;
+  const preset = cardVariants[tone] || cardVariants.default;
+  return (
+    <View
+      style={[
+        {
+          padding: spacing.lg,
+          borderRadius: radii.card,
+          gap: spacing.md,
+        },
+        preset,
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
+}
+
+export function Button({
+  children,
+  onPress,
+  active = false,
+  primary = false,
+  destructive = false,
+  pill = false,
+  disabled = false,
+  style,
+}) {
+  const preset = primary
+    ? buttonStyles.primary
+    : destructive
+      ? buttonStyles.destructive
+      : active
+        ? buttonStyles.active
+        : buttonStyles.secondary;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        {
+          minHeight: 44,
+          justifyContent: "center",
+          alignItems: "center",
+          paddingHorizontal: pill ? 18 : 14,
+          paddingVertical: 10,
+          borderRadius: pill ? radii.pill : radii.button,
+          opacity: disabled ? 0.4 : pressed ? 0.82 : 1,
+          backgroundColor: preset.backgroundColor,
+          borderColor: preset.borderColor,
+          borderWidth: preset.borderWidth,
+        },
+        style,
+      ]}
+    >
+      <T
+        display
+        bold
+        size={13}
+        letterSpacing={0.5}
+        color={preset.color}
+        style={{ textAlign: "center" }}
+      >
+        {children}
+      </T>
+    </Pressable>
+  );
+}
+
+export function Field({ label, value, set, ...props }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={{ gap: 6, flexGrow: 1, flexBasis: 120 }}>
+      <T
+        display
+        bold
+        uppercase
+        size={12}
+        letterSpacing={0.6}
+        color={focused ? colors.accent : colors.textSecondary}
+      >
+        {label}
+      </T>
+      <TextInput
+        accessibilityLabel={label}
+        value={String(value ?? "")}
+        onChangeText={set}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        placeholderTextColor={colors.textMuted}
+        selectionColor={colors.accent}
+        style={[
+          {
+            fontFamily: resolveFont(false, "500", false),
+            fontSize: 16,
+            color: colors.textPrimary,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            borderRadius: radii.input,
+            backgroundColor: colors.surfaceElevated,
+            borderWidth: focused ? 1.5 : 1,
+            borderColor: focused ? colors.accent : colors.borderSubtle,
+            minHeight: 46,
+          },
+          props.style,
+        ]}
+        {...props}
+      />
+    </View>
+  );
+}
+
+export function Choice({ items, value, set, variant = "chips" }) {
+  if (variant === "segmented") {
+    return (
+      <View
+        style={{
+          flexDirection: "row",
+          backgroundColor: colors.surface,
+          borderRadius: radii.pill,
+          borderWidth: 1,
+          borderColor: colors.borderSubtle,
+          padding: 4,
+          gap: 4,
+        }}
+      >
+        {items.map((x) => {
+          const selected = x === value;
+          return (
+            <Pressable
+              key={x}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              onPress={() => set(x)}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 44,
+                borderRadius: radii.pill,
+                justifyContent: "center",
+                alignItems: "center",
+                paddingHorizontal: 14,
+                backgroundColor: selected ? colors.accent : "transparent",
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
+              <T
+                display
+                bold
+                uppercase
+                size={13}
+                letterSpacing={0.6}
+                color={selected ? colors.textOnAccent : colors.textSecondary}
+              >
+                {x}
+              </T>
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  }
+  return (
+    <View style={row}>
+      {items.map((x) => {
+        const selected = x === value;
+        return (
+          <Pressable
+            key={x}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => set(x)}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              borderRadius: radii.pill,
+              justifyContent: "center",
+              alignItems: "center",
+              backgroundColor: selected ? colors.accentMuted : colors.surface,
+              borderWidth: selected ? 1.5 : 1,
+              borderColor: selected ? colors.accent : colors.borderSubtle,
+              opacity: pressed ? 0.82 : 1,
+            })}
+          >
+            <T
+              display
+              bold
+              uppercase
+              size={13}
+              letterSpacing={0.5}
+              color={selected ? colors.accent : colors.textPrimary}
+            >
+              {x}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Badge({ label, sublabel, tone = "hit", style }) {
+  const preset = statusStyles[tone] || statusStyles.push;
+  return (
+    <View
+      style={[
+        {
+          backgroundColor: preset.backgroundColor,
+          borderColor: preset.borderColor,
+          borderWidth: 1,
+          borderRadius: radii.tile,
+          paddingHorizontal: 10,
+          paddingVertical: 7,
+          alignItems: "center",
+          justifyContent: "center",
+        },
+        style,
+      ]}
+    >
+      <T display bold tabular size={15} lineHeight={18} color={preset.color}>
+        {label}
+      </T>
+      {!!sublabel && (
+        <T
+          display
+          uppercase
+          weight="600"
+          size={11}
+          lineHeight={14}
+          letterSpacing={0.8}
+          color={preset.color}
+        >
+          {sublabel}
+        </T>
+      )}
+    </View>
+  );
+}
+
+export function Callout({ children, tone = "warn", style }) {
+  const preset = statusStyles[tone] || statusStyles.warn;
+  return (
+    <View
+      style={[
+        {
+          backgroundColor: preset.backgroundColor,
+          borderColor: preset.borderColor,
+          borderWidth: 1,
+          borderRadius: radii.tile,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+        },
+        style,
+      ]}
+    >
+      <T size={13} color={preset.color} style={{ lineHeight: 19 }}>
+        {children}
+      </T>
+    </View>
+  );
+}
+
+export function NavDock({ items, value, onChange }) {
+  return (
+    <View
+      style={{
+        paddingHorizontal: spacing.lg,
+        paddingTop: spacing.xs,
+        paddingBottom: 10,
+        backgroundColor: colors.canvas,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          backgroundColor: colors.surface,
+          borderRadius: radii.pill,
+          borderWidth: 1,
+          borderColor: colors.borderSubtle,
+          padding: 6,
+          gap: 4,
+          shadowColor: colors.canvas,
+          shadowOpacity: 0.65,
+          shadowRadius: 12,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: 8,
+        }}
+      >
+        {items.map((item) => {
+          const active = item === value;
+          return (
+            <Pressable
+              key={item}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => onChange(item)}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: 44,
+                borderRadius: radii.pill,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                backgroundColor: active ? colors.accentMuted : "transparent",
+                opacity: pressed ? 0.85 : 1,
+              })}
+            >
+              {active && (
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: radii.pill,
+                    backgroundColor: colors.accent,
+                  }}
+                />
+              )}
+              <T
+                display
+                bold
+                uppercase
+                size={13}
+                letterSpacing={0.6}
+                color={active ? colors.accent : colors.textSecondary}
+              >
+                {item}
+              </T>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}

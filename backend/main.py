@@ -1,0 +1,83 @@
+"""Private FastAPI entrypoint for Vercel. No per-process session state."""
+import hashlib
+import os
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, Header
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+import service
+import store
+from store import reserve
+
+if not os.getenv('VERCEL'):
+    load_dotenv(Path(__file__).with_name('.env'))
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+if os.getenv('WEB_ORIGIN'):
+    app.add_middleware(CORSMiddleware, allow_origins=[os.environ['WEB_ORIGIN']],
+                       allow_headers=['Authorization', 'Content-Type'], allow_methods=['POST'])
+
+
+@app.get('/')
+@app.get('/health')
+def health():
+    return {'service': 'CourtLens', 'status': 'online'}
+
+
+def error(status, message):
+    return JSONResponse({'error': message}, status_code=status, headers={'Cache-Control':'no-store'})
+
+
+def review_id(report):
+    return hashlib.sha256(report.encode()).hexdigest()
+
+
+@app.post('/{action}')
+def execute(action: Literal['stats','report','forecast'], body: dict,
+            authorization: str = Header(default='')):
+    token = os.getenv('COURTLENS_ACCESS_TOKEN', '').strip()
+    if len(token) < 32:
+        return error(503, 'Access token is not configured')
+    if not secrets.compare_digest(authorization.encode(), ('Bearer '+token).encode()):
+        return error(401, 'Check the access token')
+    if not os.getenv('DATABASE_URL') or (action != 'stats' and not os.getenv('DEEPSEEK_API_KEY')):
+        return error(503, 'Backend configuration incomplete')
+    if len(body) > 5 or any(not isinstance(x,str) or len(x)>128 for x in body.values()):
+        return error(400, 'Invalid request fields')
+    try:
+        if not reserve():
+            return error(429, 'Request limit reached. Retry next minute.')
+        now = datetime.now(timezone.utc)
+        records = {}
+        if action != 'stats':
+            sid = body['id']
+            entry = store.read(sid)
+            if not entry:
+                return error(400, 'Session expired. Reload stats.')
+            records[sid] = entry
+            if action == 'forecast' and body.get('mode') == 'reviewed':
+                if not entry.get('report') or body.get('review') != review_id(entry['report']):
+                    return error(400, 'Report changed. Search and review again.')
+        result = service.handle(action, body, now, records)
+        received = datetime.now(timezone.utc)
+        if action == 'stats':
+            sid = result['id']
+        if received >= records[sid]['until']:
+            return error(400, 'Session expired. Reload stats.')
+        if action == 'stats':
+            store.insert(sid, records[sid])
+        elif action == 'report':
+            store.save_report(sid, result['report'])
+            result['review'] = review_id(result['report'])
+        result['received'] = received.isoformat()
+        return JSONResponse(result, headers={'Cache-Control':'no-store'})
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return error(400, 'Check matchup and session. No verified result available.')
+    except Exception:
+        return error(502, 'Database or provider unavailable. Try again later.')
