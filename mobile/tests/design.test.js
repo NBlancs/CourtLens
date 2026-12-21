@@ -108,12 +108,12 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   const splashPlugin = cfg.plugins.find((p) => Array.isArray(p) && p[0] === "expo-splash-screen")[1];
   assert.equal(splashPlugin.dark.image, "./assets/courtlens-mark.png");
   assert.equal(splashPlugin.dark.backgroundColor, "#0A0C09");
-  assert.match(configSrc, /version:\s*"1\.3\.0"/);
-  assert.equal(cfg.android.versionCode, 5);
+  assert.match(configSrc, /version:\s*"1\.3\.1"/);
+  assert.equal(cfg.android.versionCode, 6);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.3.0");
+  assert.equal(pkg.version, "1.3.1");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "1.3.0");
+  assert.equal(APP_VERSION, "1.3.1");
   assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
   assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });
@@ -227,4 +227,17 @@ test("launcher and splash use brand assets with mask-safe padding", () => {
     }
     assert.ok(area > 120000);
   }
+});
+
+test("GitHub Actions workflow installs mobile dependencies before running npm test", () => {
+  const wfPath = path.resolve(mobileDir, "..", ".github", "workflows", "tests.yml");
+  const wf = fs.readFileSync(wfPath, "utf8");
+  const installMatch = /run:\s*npm\s+(install|ci)\b/.exec(wf);
+  const testMatch = /run:\s*npm\s+test\b/.exec(wf);
+  assert.ok(installMatch, "Workflow must install mobile npm dependencies");
+  assert.ok(testMatch, "Workflow must run mobile npm test");
+  assert.ok(
+    installMatch.index < testMatch.index,
+    "npm install must run before npm test in .github/workflows/tests.yml",
+  );
 });
