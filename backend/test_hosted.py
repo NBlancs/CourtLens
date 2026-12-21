@@ -380,3 +380,248 @@ class Hosted(unittest.TestCase):
             text=True,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+
+    def test_espn_fallback_normalization(self):
+        import espn
+
+        for raw_abbr, expected_nba in (
+            ('GS', 'GSW'),
+            ('NO', 'NOP'),
+            ('NY', 'NYK'),
+            ('SA', 'SAS'),
+            ('UTAH', 'UTA'),
+            ('WSH', 'WAS'),
+            ('BOS', 'BOS'),
+        ):
+            self.assertEqual(espn.nba_abbr(raw_abbr), expected_nba)
+            self.assertEqual(espn.espn_slug(expected_nba), raw_abbr.lower())
+
+        self.assertAlmostEqual(espn.pct(45.73), 0.457, places=3)
+        self.assertAlmostEqual(espn.pct(84.0), 0.84, places=3)
+        self.assertAlmostEqual(espn.pct(0.485), 0.485, places=3)
+        self.assertEqual(espn.pct(None), 0.0)
+
+        standings_payload = {
+            'children': [{
+                'standings': {
+                    'entries': [
+                        {
+                            'team': {'id': '2', 'abbreviation': 'BOS', 'displayName': 'Boston Celtics'},
+                            'stats': [
+                                {'name': 'wins', 'value': 21.0},
+                                {'name': 'losses', 'value': 7.0},
+                                {'name': 'winPercent', 'value': 0.75},
+                                {'name': 'avgPointsFor', 'value': 118.5},
+                                {'name': 'differential', 'value': 8.2},
+                            ],
+                        },
+                        {
+                            'team': {'id': '18', 'abbreviation': 'NY', 'displayName': 'New York Knicks'},
+                            'stats': [
+                                {'name': 'wins', 'value': 18.0},
+                                {'name': 'losses', 'value': 10.0},
+                                {'name': 'winPercent', 'value': 0.643},
+                                {'name': 'avgPointsFor', 'value': 115.0},
+                                {'name': 'differential', 'value': 4.1},
+                            ],
+                        },
+                    ]
+                }
+            }]
+        }
+        team_stat_payload = {
+            'results': {
+                'stats': {
+                    'categories': [
+                        {'name': 'general', 'stats': [{'name': 'gamesPlayed', 'value': 28.0}, {'name': 'avgRebounds', 'value': 45.2}]},
+                        {'name': 'offensive', 'stats': [
+                            {'name': 'avgPoints', 'value': 118.5},
+                            {'name': 'avgAssists', 'value': 27.1},
+                            {'name': 'avgTurnovers', 'value': 11.8},
+                            {'name': 'fieldGoalPct', 'value': 48.5},
+                            {'name': 'threePointFieldGoalPct', 'value': 38.2},
+                        ]},
+                    ]
+                }
+            }
+        }
+        roster_stat_payload = {
+            'results': [{
+                'leaders': [
+                    {
+                        'athlete': {'id': '4065648', 'displayName': 'Jayson Tatum'},
+                        'statistics': [
+                            {'name': 'general', 'stats': [
+                                {'name': 'gamesPlayed', 'value': 25.0},
+                                {'name': 'avgMinutes', 'value': 35.0},
+                                {'name': 'avgRebounds', 'value': 7.1},
+                                {'name': 'avgFouls', 'value': 1.7},
+                            ]},
+                            {'name': 'offensive', 'stats': [
+                                {'name': 'avgPoints', 'value': 27.4},
+                                {'name': 'avgAssists', 'value': 7.0},
+                                {'name': 'avgTurnovers', 'value': 3.5},
+                                {'name': 'avgOffensiveRebounds', 'value': 1.0},
+                                {'name': 'avgFieldGoalsMade', 'value': 8.8},
+                                {'name': 'avgFieldGoalsAttempted', 'value': 20.3},
+                                {'name': 'fieldGoalPct', 'value': 43.4},
+                                {'name': 'avgThreePointFieldGoalsMade', 'value': 3.1},
+                                {'name': 'avgThreePointFieldGoalsAttempted', 'value': 8.7},
+                                {'name': 'threePointFieldGoalPct', 'value': 35.8},
+                                {'name': 'avgFreeThrowsMade', 'value': 6.7},
+                                {'name': 'avgFreeThrowsAttempted', 'value': 8.0},
+                                {'name': 'freeThrowPct', 'value': 84.0},
+                            ]},
+                            {'name': 'defensive', 'stats': [
+                                {'name': 'avgDefensiveRebounds', 'value': 6.1},
+                                {'name': 'avgSteals', 'value': 1.0},
+                                {'name': 'avgBlocks', 'value': 0.6},
+                            ]},
+                        ],
+                    },
+                    {
+                        'athlete': {'id': '4433188', 'displayName': 'Bench Guard'},
+                        'statistics': [{'name': 'general', 'stats': [{'name': 'gamesPlayed', 'value': 0.0}]}],
+                    },
+                ]
+            }]
+        }
+        roster_bio_payload = {
+            'athletes': [{
+                'id': '4065648',
+                'jersey': '0',
+                'displayHeight': '6\' 8"',
+                'displayWeight': '210 lbs',
+                'age': 28,
+                'position': {'abbreviation': 'F'},
+                'experience': {'years': 9},
+                'college': {'name': 'Duke'},
+            }]
+        }
+        gamelog_events = []
+        event_meta = {}
+        for i in range(9):
+            eid = str(401910100 + i)
+            day = 10 + i
+            gamelog_events.append({
+                'eventId': eid,
+                'stats': ['34', '8-16', '50.0', '3-7', '42.9', '4-5', '80.0', '6', '5', '1', '1', '2', '2', str(20 + i)],
+            })
+            event_meta[eid] = {
+                'id': eid,
+                'atVs': 'vs',
+                'gameDate': f'2026-12-{day:02d}T01:00:00.000+00:00',
+                'gameResult': 'W',
+                'team': {'abbreviation': 'BOS'},
+                'opponent': {'abbreviation': 'NY'},
+            }
+        gamelog_payload = {
+            'labels': ['MIN', 'FG', 'FG%', '3PT', '3P%', 'FT', 'FT%', 'REB', 'AST', 'BLK', 'STL', 'PF', 'TO', 'PTS'],
+            'events': event_meta,
+            'seasonTypes': [
+                {'displayName': '2026-27 Preseason', 'categories': [{'events': [{'eventId': '999', 'stats': ['12'] * 14}]}]},
+                {'displayName': '2026-27 Regular Season', 'categories': [{'events': gamelog_events}]},
+            ],
+        }
+        scoreboard_payload = {
+            'events': [{
+                'id': '401910159',
+                'date': '2026-12-22T00:00:00Z',
+                'status': {'type': {'shortDetail': '7:00 PM EST', 'completed': False}},
+                'competitions': [{
+                    'venue': {'fullName': 'TD Garden'},
+                    'competitors': [
+                        {'homeAway': 'home', 'team': {'abbreviation': 'BOS', 'nickname': 'Celtics'}, 'score': '0', 'records': [{'summary': '21-7'}]},
+                        {'homeAway': 'away', 'team': {'abbreviation': 'NY', 'nickname': 'Knicks'}, 'score': '0', 'records': [{'summary': '18-10'}]},
+                    ],
+                }],
+            }]
+        }
+
+        def fake_get(url, timeout=10):
+            if 'standings' in url:
+                return standings_payload
+            if '/athletes/statistics' in url:
+                return roster_stat_payload
+            if '/statistics' in url:
+                return team_stat_payload
+            if '/roster' in url:
+                return roster_bio_payload
+            if '/gamelog' in url:
+                return gamelog_payload
+            if 'scoreboard' in url:
+                return scoreboard_payload
+            raise AssertionError(f'Unexpected URL: {url}')
+
+        with patch.object(espn, '_get_json', side_effect=fake_get):
+            teams = espn.league_teams('2026-27')
+            self.assertEqual(len(teams), 30)
+            bos = next(t for t in teams if t['TEAM_ABBREVIATION'] == 'BOS')
+            nyk = next(t for t in teams if t['TEAM_ABBREVIATION'] == 'NYK')
+            self.assertEqual(bos['TEAM_ID'], 1610612738)
+            self.assertEqual(nyk['TEAM_ID'], 1610612752)
+            self.assertEqual(bos['W'], 21)
+            self.assertAlmostEqual(bos['FG_PCT'], 0.485, places=3)
+
+            roster = espn.team_roster_stats(1610612738, '2026-27')
+            self.assertEqual(len(roster), 1)
+            self.assertEqual(roster[0]['PLAYER_ID'], 4065648)
+            self.assertEqual(roster[0]['POSITION'], 'F')
+            self.assertAlmostEqual(roster[0]['FT_PCT'], 0.84, places=3)
+            for k in app.PLAYER_STAT_FIELDS.split():
+                self.assertIn(k, roster[0])
+
+            detail = espn.player_detail(4065648, '2026-27')
+            self.assertEqual(detail['season_games'], 9)
+            self.assertEqual(len(detail['recent_games']), 9)
+            self.assertEqual(len(detail['games']), 7)
+            self.assertEqual(detail['games'][0]['GAME_DATE'], 'Dec 12, 2026')
+            self.assertEqual(detail['games'][-1]['GAME_DATE'], 'Dec 18, 2026')
+            self.assertEqual(detail['recent_games'][0]['GAME_DATE'], 'Dec 18, 2026')
+            self.assertEqual(detail['recent_games'][0]['MATCHUP'], 'BOS vs. NYK')
+            self.assertAlmostEqual(detail['l7_avg']['FG_PCT'], 0.5, places=3)
+
+            now = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+            sched = espn.league_schedule(now=now, season='2026-27')
+            self.assertEqual(len(sched['games']), 1)
+            self.assertEqual(sched['games'][0]['home']['teamId'], 1610612738)
+            self.assertEqual(sched['games'][0]['away']['tricode'], 'NYK')
+            self.assertEqual(sched['games'][0]['arena'], 'TD Garden')
+
+            ht, at, hp, ap = espn.matchup_data(1610612738, 1610612752, '2026-27')
+            self.assertEqual(ht['TEAM_ABBREVIATION'], 'BOS')
+            self.assertEqual(at['TEAM_ABBREVIATION'], 'NYK')
+            self.assertEqual(len(hp), 1)
+            self.assertEqual(len(ap), 1)
+
+    def test_app_uses_espn_on_vercel_and_on_nba_api_error(self):
+        fake_teams = [{'TEAM_ID': 1610612738, 'TEAM_NAME': 'Boston Celtics', 'TEAM_ABBREVIATION': 'BOS', 'GP': 28, 'W': 21, 'L': 7, 'W_PCT': 0.75, 'PTS': 118.5, 'REB': 45.2, 'AST': 27.1, 'TOV': 11.8, 'FG_PCT': 0.485, 'FG3_PCT': 0.382, 'PLUS_MINUS': 8.2}]
+        fake_roster = [{'PLAYER_ID': 4065648, 'PLAYER_NAME': 'Jayson Tatum', 'TEAM_ID': 1610612738, 'GP': 25, 'MIN': 35.0, 'PTS': 27.4, 'REB': 7.1, 'AST': 7.0}]
+        fake_detail = {'player_id': 4065648, 'season': '2026-27', 'season_games': 25, 'games': [], 'recent_games': [], 'l7_avg': {}}
+        fake_sched = {'date': '2026-12-21', 'season': '2026-27', 'games': [{'gameId': '401910159'}]}
+        ny_team = {'TEAM_ID': 1610612752, 'TEAM_NAME': 'New York Knicks', 'TEAM_ABBREVIATION': 'NYK', 'GP': 28, 'W': 18, 'L': 10, 'W_PCT': 0.643, 'PTS': 115.0, 'REB': 43.0, 'AST': 25.0, 'TOV': 13.0, 'FG_PCT': 0.47, 'FG3_PCT': 0.365, 'PLUS_MINUS': 4.1}
+
+        with patch.dict(os.environ, VERCEL='1', FORCE_NBA_STATS=''), \
+             patch('nba_api.stats.endpoints.leaguedashteamstats.LeagueDashTeamStats', side_effect=AssertionError('must not hit stats.nba.com')), \
+             patch('espn.league_teams', return_value=fake_teams) as lt, \
+             patch('espn.team_roster_stats', return_value=fake_roster) as tr, \
+             patch('espn.player_detail', return_value=fake_detail) as pd_fn, \
+             patch('espn.league_schedule', return_value=fake_sched) as ls, \
+             patch('espn.matchup_data', return_value=(fake_teams[0], ny_team, fake_roster, fake_roster)) as md:
+            self.assertEqual(app.league_teams('2026-27'), fake_teams)
+            self.assertEqual(app.team_roster_stats(1610612738, '2026-27'), fake_roster)
+            self.assertEqual(app.player_detail(4065648, '2026-27'), fake_detail)
+            self.assertEqual(app.league_schedule(), fake_sched)
+            prev = app.matchup_preview(1610612738, 1610612752, '2026-27')
+            self.assertEqual(prev['prediction']['predictedWinner']['tricode'], 'BOS')
+            lt.assert_called_once()
+            tr.assert_called_once()
+            pd_fn.assert_called_once()
+            ls.assert_called_once()
+            md.assert_called_once()
+
+        with patch.dict(os.environ, VERCEL=''), \
+             patch('nba_api.stats.endpoints.leaguedashteamstats.LeagueDashTeamStats', side_effect=TimeoutError('tarpit')), \
+             patch('espn.league_teams', return_value=fake_teams) as lt_fb:
+            self.assertEqual(app.league_teams('2026-27'), fake_teams)
+            lt_fb.assert_called_once_with('2026-27')

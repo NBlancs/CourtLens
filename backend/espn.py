@@ -1,0 +1,502 @@
+"""Cloud-safe ESPN NBA API fallback when stats.nba.com is throttled or blocked."""
+import json
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+from nba_api.stats.static import teams as nba_teams
+
+SITE_API = 'https://site.api.espn.com/apis'
+WEB_API = 'https://site.web.api.espn.com/apis'
+HEADERS = {'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'}
+
+ESPN_TO_NBA = {
+    'GS': 'GSW',
+    'NO': 'NOP',
+    'NY': 'NYK',
+    'SA': 'SAS',
+    'UTAH': 'UTA',
+    'WSH': 'WAS',
+}
+NBA_TO_ESPN = {v: k.lower() for k, v in ESPN_TO_NBA.items()}
+
+
+def nba_abbr(code):
+    key = str(code or '').strip().upper()
+    return ESPN_TO_NBA.get(key, key)
+
+
+def espn_slug(code):
+    key = str(code or '').strip().upper()
+    return NBA_TO_ESPN.get(key, key.lower())
+
+
+def _static_teams():
+    items = nba_teams.get_teams()
+    by_abbr = {t['abbreviation']: t for t in items}
+    by_id = {t['id']: t for t in items}
+    return by_abbr, by_id
+
+
+def _get_json(url, timeout=10):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def _num(val, default=0.0):
+    if val is None or val == '':
+        return default
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def pct(val):
+    v = _num(val, None)
+    if v is None:
+        return 0.0
+    return round(v / 100.0 if v > 1.0 else v, 3)
+
+
+def _pair(text):
+    parts = str(text or '').split('-')
+    if len(parts) != 2:
+        return 0, 0
+    try:
+        return int(float(parts[0])), int(float(parts[1]))
+    except (TypeError, ValueError):
+        return 0, 0
+
+
+def _flatten_stats(categories):
+    out = {}
+    for cat in categories or ():
+        for s in cat.get('stats', ()):
+            name = s.get('name')
+            if name and s.get('value') is not None:
+                out[name] = _num(s.get('value'))
+    return out
+
+
+def _standings_by_abbr():
+    data = _get_json(f'{SITE_API}/v2/sports/basketball/nba/standings')
+    out = {}
+    for conf in data.get('children', ()):
+        for entry in conf.get('standings', {}).get('entries', ()):
+            team = entry.get('team', {})
+            abbr = nba_abbr(team.get('abbreviation'))
+            if not abbr:
+                continue
+            smap = {s.get('name'): s.get('value') for s in entry.get('stats', ()) if s.get('name')}
+            w = int(_num(smap.get('wins')))
+            l = int(_num(smap.get('losses')))
+            out[abbr] = dict(
+                W=w,
+                L=l,
+                GP=w + l,
+                W_PCT=round(_num(smap.get('winPercent'), w / (w + l) if w + l else 0.0), 3),
+                PTS=round(_num(smap.get('avgPointsFor')), 1),
+                PLUS_MINUS=round(_num(smap.get('differential')), 1),
+            )
+    return out
+
+
+def _team_stat_summary(slug):
+    data = _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/teams/{slug}/statistics')
+    cats = data.get('results', {}).get('stats', {}).get('categories', ())
+    s = _flatten_stats(cats)
+    return dict(
+        GP=int(s.get('gamesPlayed', 0)),
+        PTS=round(s.get('avgPoints', 0.0), 1),
+        REB=round(s.get('avgRebounds', 0.0), 1),
+        AST=round(s.get('avgAssists', 0.0), 1),
+        TOV=round(s.get('avgTurnovers', 0.0), 1),
+        FG_PCT=pct(s.get('fieldGoalPct')),
+        FG3_PCT=pct(s.get('threePointFieldGoalPct')),
+    )
+
+
+def _merge_team(team_info, standing, summary):
+    gp = summary.get('GP') or standing.get('GP', 0)
+    return dict(
+        TEAM_ID=team_info['id'],
+        TEAM_NAME=team_info['full_name'],
+        TEAM_ABBREVIATION=team_info['abbreviation'],
+        GP=gp,
+        W=standing.get('W', 0),
+        L=standing.get('L', 0),
+        W_PCT=standing.get('W_PCT', 0.0),
+        PTS=round(standing.get('PTS') or summary.get('PTS', 0.0), 1),
+        REB=summary.get('REB', 0.0),
+        AST=summary.get('AST', 0.0),
+        TOV=summary.get('TOV', 0.0),
+        FG_PCT=summary.get('FG_PCT', 0.0),
+        FG3_PCT=summary.get('FG3_PCT', 0.0),
+        PLUS_MINUS=standing.get('PLUS_MINUS', 0.0),
+    )
+
+
+def league_teams(season=None):
+    by_abbr, _ = _static_teams()
+    standings = _standings_by_abbr()
+    summaries = {}
+
+    def load_one(abbr):
+        try:
+            return abbr, _team_stat_summary(espn_slug(abbr))
+        except Exception:
+            return abbr, {}
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        for abbr, summary in pool.map(load_one, list(by_abbr.keys())):
+            summaries[abbr] = summary
+
+    out = [
+        _merge_team(info, standings.get(abbr, {}), summaries.get(abbr, {}))
+        for abbr, info in by_abbr.items()
+    ]
+    return sorted(out, key=lambda t: (t['TEAM_ABBREVIATION'], t['TEAM_NAME']))
+
+
+def team_roster_stats(team_id, season=None):
+    _, by_id = _static_teams()
+    tid = int(team_id)
+    team_info = by_id.get(tid)
+    if not team_info:
+        raise ValueError('Team not found')
+    slug = espn_slug(team_info['abbreviation'])
+
+    def load_stats():
+        return _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/teams/{slug}/athletes/statistics')
+
+    def load_bio():
+        try:
+            return _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/teams/{slug}/roster')
+        except Exception:
+            return {}
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_stats = pool.submit(load_stats)
+        f_bio = pool.submit(load_bio)
+        raw_stats = f_stats.result()
+        raw_bio = f_bio.result()
+
+    bio = {}
+    for a in raw_bio.get('athletes', ()):
+        aid = str(a.get('id', ''))
+        if not aid:
+            continue
+        exp = a.get('experience')
+        exp_val = str(exp.get('years', '')) if isinstance(exp, dict) else str(exp or '')
+        col = a.get('college')
+        col_val = col.get('name', '') if isinstance(col, dict) else str(col or '')
+        pos = a.get('position')
+        pos_val = pos.get('abbreviation', '') if isinstance(pos, dict) else str(pos or '')
+        bio[aid] = dict(
+            POSITION=pos_val or '',
+            NUM=str(a.get('jersey', '') or ''),
+            HEIGHT=str(a.get('displayHeight', '') or ''),
+            WEIGHT=str(a.get('displayWeight', '') or ''),
+            AGE=a.get('age'),
+            EXP=exp_val,
+            SCHOOL=col_val,
+        )
+
+    out = []
+    results = raw_stats.get('results') or ()
+    leaders = results[0].get('leaders', ()) if results else ()
+    for item in leaders:
+        athlete = item.get('athlete', {})
+        aid_str = str(athlete.get('id', ''))
+        if not aid_str:
+            continue
+        s = _flatten_stats(item.get('statistics', ()))
+        gp = int(s.get('gamesPlayed', 0))
+        if gp <= 0:
+            continue
+        pts = round(s.get('avgPoints', 0.0), 1)
+        reb = round(s.get('avgRebounds', 0.0), 1)
+        ast = round(s.get('avgAssists', 0.0), 1)
+        stl = round(s.get('avgSteals', 0.0), 1)
+        blk = round(s.get('avgBlocks', 0.0), 1)
+        tov = round(s.get('avgTurnovers', 0.0), 1)
+        fantasy = round(pts + 1.2 * reb + 1.5 * ast + 3.0 * stl + 3.0 * blk - tov, 1)
+        meta = bio.get(aid_str, {})
+        fgm = round(s.get('avgFieldGoalsMade', 0.0), 1)
+        fga = round(s.get('avgFieldGoalsAttempted', 0.0), 1)
+        fg3m = round(s.get('avgThreePointFieldGoalsMade', 0.0), 1)
+        fg3a = round(s.get('avgThreePointFieldGoalsAttempted', 0.0), 1)
+        ftm = round(s.get('avgFreeThrowsMade', 0.0), 1)
+        fta = round(s.get('avgFreeThrowsAttempted', 0.0), 1)
+        fg_pct = pct(s.get('fieldGoalPct')) or (round(fgm / fga, 3) if fga else 0.0)
+        fg3_pct = pct(s.get('threePointFieldGoalPct')) or (round(fg3m / fg3a, 3) if fg3a else 0.0)
+        ft_pct = pct(s.get('freeThrowPct')) or (round(ftm / fta, 3) if fta else 0.0)
+        row = dict(
+            PLAYER_ID=int(aid_str),
+            PLAYER_NAME=athlete.get('displayName') or athlete.get('fullName') or '',
+            TEAM_ID=tid,
+            AGE=meta.get('AGE') if meta.get('AGE') is not None else 0,
+            GP=gp,
+            W=0,
+            L=0,
+            W_PCT=0.0,
+            MIN=round(s.get('avgMinutes', 0.0), 1),
+            FGM=fgm,
+            FGA=fga,
+            FG_PCT=fg_pct,
+            FG3M=fg3m,
+            FG3A=fg3a,
+            FG3_PCT=fg3_pct,
+            FTM=ftm,
+            FTA=fta,
+            FT_PCT=ft_pct,
+            OREB=round(s.get('avgOffensiveRebounds', 0.0), 1),
+            DREB=round(s.get('avgDefensiveRebounds', 0.0), 1),
+            REB=reb,
+            AST=ast,
+            TOV=tov,
+            STL=stl,
+            BLK=blk,
+            BLKA=0.0,
+            PF=round(s.get('avgFouls', 0.0), 1),
+            PFD=0.0,
+            PTS=pts,
+            PLUS_MINUS=0.0,
+            NBA_FANTASY_PTS=fantasy,
+            DD2=0,
+            TD3=0,
+            POSITION=meta.get('POSITION', ''),
+            NUM=meta.get('NUM', ''),
+            HEIGHT=meta.get('HEIGHT', ''),
+            WEIGHT=meta.get('WEIGHT', ''),
+            EXP=meta.get('EXP', ''),
+            SCHOOL=meta.get('SCHOOL', ''),
+        )
+        out.append(row)
+
+    if not out:
+        raise ValueError('Missing player data')
+    return sorted(out, key=lambda p: -p.get('MIN', 0))
+
+
+def _format_game_date(iso_str):
+    if not iso_str:
+        return ''
+    try:
+        dt = datetime.fromisoformat(str(iso_str).replace('Z', '+00:00'))
+        return f'{dt.strftime("%b")} {dt.day}, {dt.year}'
+    except ValueError:
+        return str(iso_str)[:10]
+
+
+def player_detail(player_id, season=None):
+    pid = int(player_id)
+    gl = _get_json(f'{WEB_API}/common/v3/sports/basketball/nba/athletes/{pid}/gamelog')
+    labels = gl.get('labels', ())
+    idx = {label: i for i, label in enumerate(labels)}
+    events_meta = gl.get('events', {}) or {}
+    stypes = gl.get('seasonTypes', ()) or ()
+    non_pre = [s for s in stypes if 'preseason' not in str(s.get('displayName', '')).lower()]
+    chosen = non_pre if non_pre else stypes
+
+    seen = set()
+    parsed = []
+    for st in chosen:
+        for cat in st.get('categories', ()):
+            for ev in cat.get('events', ()):
+                eid = str(ev.get('eventId', ''))
+                if not eid or eid in seen:
+                    continue
+                seen.add(eid)
+                vals = ev.get('stats', ())
+                meta = events_meta.get(eid, {})
+                iso_date = str(meta.get('gameDate', ''))
+
+                def val(label, default='0'):
+                    i = idx.get(label)
+                    return vals[i] if i is not None and i < len(vals) else default
+
+                fgm, fga = _pair(val('FG', '0-0'))
+                fg3m, fg3a = _pair(val('3PT', '0-0'))
+                ftm, fta = _pair(val('FT', '0-0'))
+                team_code = nba_abbr(meta.get('team', {}).get('abbreviation', ''))
+                opp_code = nba_abbr(meta.get('opponent', {}).get('abbreviation', ''))
+                at_vs = str(meta.get('atVs', 'vs')).strip().lower()
+                sep = 'vs.' if at_vs == 'vs' else '@'
+                matchup = f'{team_code} {sep} {opp_code}'.strip()
+                parsed.append((
+                    iso_date,
+                    dict(
+                        GAME_DATE=_format_game_date(iso_date),
+                        MATCHUP=matchup,
+                        WL=str(meta.get('gameResult', '') or ''),
+                        MIN=round(_num(val('MIN')), 1),
+                        PTS=int(round(_num(val('PTS')))),
+                        REB=int(round(_num(val('REB')))),
+                        OREB=0,
+                        DREB=0,
+                        AST=int(round(_num(val('AST')))),
+                        STL=int(round(_num(val('STL')))),
+                        BLK=int(round(_num(val('BLK')))),
+                        TOV=int(round(_num(val('TO')))),
+                        PF=int(round(_num(val('PF')))),
+                        FGM=fgm,
+                        FGA=fga,
+                        FG_PCT=pct(val('FG%')) or (round(fgm / fga, 3) if fga else 0.0),
+                        FG3M=fg3m,
+                        FG3A=fg3a,
+                        FG3_PCT=pct(val('3P%')) or (round(fg3m / fg3a, 3) if fg3a else 0.0),
+                        FTM=ftm,
+                        FTA=fta,
+                        FT_PCT=pct(val('FT%')) or (round(ftm / fta, 3) if fta else 0.0),
+                        PLUS_MINUS=0,
+                    ),
+                ))
+
+    parsed.sort(key=lambda pair: pair[0], reverse=True)
+    ordered = [row for _, row in parsed]
+    recent_games = ordered[:10]
+    games = list(reversed(ordered[:7]))
+    avg_keys = (
+        'MIN', 'PTS', 'REB', 'OREB', 'DREB', 'AST', 'STL', 'BLK', 'TOV', 'PF',
+        'FGM', 'FGA', 'FG3M', 'FG3A', 'FTM', 'FTA', 'PLUS_MINUS',
+    )
+    if games:
+        l7_avg = {k: round(sum(float(g.get(k, 0) or 0) for g in games) / len(games), 1) for k in avg_keys}
+        for num_k, den_k, pct_k in (('FGM', 'FGA', 'FG_PCT'), ('FG3M', 'FG3A', 'FG3_PCT'), ('FTM', 'FTA', 'FT_PCT')):
+            den = sum(float(g.get(den_k, 0) or 0) for g in games)
+            num = sum(float(g.get(num_k, 0) or 0) for g in games)
+            l7_avg[pct_k] = round(num / den, 3) if den else 0.0
+    else:
+        l7_avg = {k: 0.0 for k in avg_keys + ('FG_PCT', 'FG3_PCT', 'FT_PCT')}
+    return dict(
+        player_id=pid,
+        season=season or '',
+        season_games=len(ordered),
+        games=games,
+        recent_games=recent_games,
+        l7_avg=l7_avg,
+    )
+
+
+def _record_pair(comp):
+    summary = ((comp.get('records') or (None,))[0] or {}).get('summary', '')
+    parts = str(summary).split('-')
+    if len(parts) != 2:
+        return 0, 0
+    try:
+        return int(parts[0]), int(parts[1])
+    except ValueError:
+        return 0, 0
+
+
+def league_schedule(now=None, season=None, live_by_id=None):
+    now = now or datetime.now(timezone.utc)
+    by_abbr, _ = _static_teams()
+    day_strs = [(now.date() + timedelta(days=offset)).strftime('%Y%m%d') for offset in (-1, 0, 1, 2)]
+
+    def fetch_day(dstr):
+        try:
+            return _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/scoreboard?dates={dstr}')
+        except Exception:
+            return {}
+
+    candidates = []
+    seen = set()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for sb in pool.map(fetch_day, day_strs):
+            for ev in sb.get('events', ()):
+                gid = str(ev.get('id', ''))
+                if not gid or gid in seen:
+                    continue
+                seen.add(gid)
+                ts = ev.get('date') or ''
+                try:
+                    dt = datetime.fromisoformat(str(ts).replace('Z', '+00:00'))
+                except ValueError:
+                    continue
+                if not (now - timedelta(hours=6) <= dt <= now + timedelta(days=4)):
+                    continue
+                comps = ev.get('competitions') or ()
+                if not comps:
+                    continue
+                comp = comps[0]
+                competitors = {c.get('homeAway'): c for c in comp.get('competitors', ())}
+                away_c = competitors.get('away') or {}
+                home_c = competitors.get('home') or {}
+                st_type = (ev.get('status') or {}).get('type') or {}
+                status_text = st_type.get('shortDetail') or st_type.get('description') or ''
+                completed = bool(st_type.get('completed'))
+
+                def side(c):
+                    team = c.get('team') or {}
+                    tricode = nba_abbr(team.get('abbreviation'))
+                    static = by_abbr.get(tricode, {})
+                    w, l = _record_pair(c)
+                    return dict(
+                        teamId=static.get('id'),
+                        tricode=tricode,
+                        name=static.get('nickname') or team.get('nickname') or team.get('displayName', ''),
+                        wins=w,
+                        losses=l,
+                        score=int(_num(c.get('score'))),
+                    )
+
+                candidates.append((
+                    dt,
+                    dict(
+                        gameId=gid,
+                        date=dt.date().isoformat(),
+                        status=status_text,
+                        tipUtc=ts,
+                        arena=(comp.get('venue') or {}).get('fullName') or '',
+                        isUpcoming=(not completed) and ('final' not in str(status_text).lower()),
+                        away=side(away_c),
+                        home=side(home_c),
+                    ),
+                ))
+
+    candidates.sort(key=lambda pair: pair[0])
+    return dict(
+        date=now.date().isoformat(),
+        season=season or '',
+        games=[g for _, g in candidates[:30]],
+    )
+
+
+def matchup_data(home_id, away_id, season=None):
+    _, by_id = _static_teams()
+    hid, aid = int(home_id), int(away_id)
+    h_info, a_info = by_id.get(hid), by_id.get(aid)
+    if not h_info or not a_info:
+        raise ValueError('Team not found')
+    h_slug = espn_slug(h_info['abbreviation'])
+    a_slug = espn_slug(a_info['abbreviation'])
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        f_stand = pool.submit(_standings_by_abbr)
+        f_h_sum = pool.submit(_team_stat_summary, h_slug)
+        f_a_sum = pool.submit(_team_stat_summary, a_slug)
+        f_h_ros = pool.submit(team_roster_stats, hid, season)
+        f_a_ros = pool.submit(team_roster_stats, aid, season)
+        standings = f_stand.result()
+        h_sum = f_h_sum.result()
+        a_sum = f_a_sum.result()
+        home_players = f_h_ros.result()
+        away_players = f_a_ros.result()
+
+    home_team = _merge_team(h_info, standings.get(h_info['abbreviation'], {}), h_sum)
+    away_team = _merge_team(a_info, standings.get(a_info['abbreviation'], {}), a_sum)
+    return home_team, away_team, home_players, away_players
+
+
+def matchup_snapshot(ids, season=None):
+    if len(ids) != 2:
+        raise ValueError('Use two team ids')
+    ht, at, hp, ap = matchup_data(ids[0], ids[1], season)
+    return [
+        dict(team=ht, players=hp),
+        dict(team=at, players=ap),
+    ]

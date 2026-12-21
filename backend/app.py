@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 import launcher
+import espn
 from pathlib import Path
 
 if not os.getenv("VERCEL"):
@@ -59,19 +60,33 @@ def snapshot(team_rows,players,ids):
                                      PLAYER_STAT_FIELDS)))
     return out
 
+def _prefer_espn():
+    return bool(os.getenv('VERCEL')) and os.getenv('FORCE_NBA_STATS', '').strip().lower() not in ('1', 'true', 'yes')
+
+
 def stats(ids,season):
+    if _prefer_espn():
+        return espn.matchup_snapshot(ids,season)
     from nba_api.stats.endpoints import leaguedashteamstats,leaguedashplayerstats
     kw=dict(season=season,per_mode_detailed='PerGame',timeout=20)
-    teams=leaguedashteamstats.LeagueDashTeamStats(**kw).get_normalized_dict()['LeagueDashTeamStats']
-    players=leaguedashplayerstats.LeagueDashPlayerStats(**kw).get_normalized_dict()['LeagueDashPlayerStats']
+    try:
+        teams=leaguedashteamstats.LeagueDashTeamStats(**kw).get_normalized_dict()['LeagueDashTeamStats']
+        players=leaguedashplayerstats.LeagueDashPlayerStats(**kw).get_normalized_dict()['LeagueDashPlayerStats']
+    except Exception:
+        return espn.matchup_snapshot(ids,season)
     return snapshot(teams,players,ids)
 
 def league_teams(season=None):
     season=validate_season(season or current_season())
+    if _prefer_espn():
+        return espn.league_teams(season)
     from nba_api.stats.static import teams
     from nba_api.stats.endpoints import leaguedashteamstats
     abbr={t['id']:t['abbreviation'] for t in teams.get_teams()}
-    raw=leaguedashteamstats.LeagueDashTeamStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashTeamStats']
+    try:
+        raw=leaguedashteamstats.LeagueDashTeamStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashTeamStats']
+    except Exception:
+        return espn.league_teams(season)
     out=[]
     for r in raw:
         tid=r['TEAM_ID']
@@ -87,6 +102,13 @@ def league_schedule(now=None):
     live_by_id={}
     sb_games=[]
     board_date=now.date().isoformat()
+    if _prefer_espn():
+        try:
+            sched=espn.league_schedule(now=now,season=season,live_by_id=live_by_id)
+            if sched.get('games'):
+                return sched
+        except Exception:
+            pass
     try:
         from nba_api.live.nba.endpoints import scoreboard
         raw_sb=scoreboard.ScoreBoard(timeout=15).get_dict()
@@ -109,61 +131,62 @@ def league_schedule(now=None):
         )
 
     games=[]
-    try:
-        from nba_api.stats.endpoints import scheduleleaguev2
-        raw_sched=scheduleleaguev2.ScheduleLeagueV2(season=season,timeout=20).get_normalized_dict()['SeasonGames']
-        for window_days in (5,14):
-            candidates=[]
-            for g in raw_sched:
-                ts=g.get('gameDateTimeUTC') or ''
-                if not ts:
-                    continue
-                try:
-                    dt=datetime.fromisoformat(ts.replace('Z','+00:00'))
-                except ValueError:
-                    continue
-                if now-timedelta(hours=6)<=dt<=now+timedelta(days=window_days):
-                    candidates.append((dt,g))
-            if candidates:
-                candidates.sort(key=lambda pair:pair[0])
-                for dt,g in candidates[:30]:
-                    gid=str(g.get('gameId',''))
-                    live=live_by_id.get(gid)
-                    if live:
-                        status=live.get('gameStatusText') or g.get('gameStatusText','')
-                        away=side(live.get('awayTeam'))
-                        home=side(live.get('homeTeam'))
-                    else:
-                        status=g.get('gameStatusText','')
-                        away=dict(
-                            teamId=g.get('awayTeam_teamId'),
-                            tricode=g.get('awayTeam_teamTricode',''),
-                            name=g.get('awayTeam_teamName',''),
-                            wins=int(g.get('awayTeam_wins') or 0),
-                            losses=int(g.get('awayTeam_losses') or 0),
-                            score=int(g.get('awayTeam_score') or 0),
-                        )
-                        home=dict(
-                            teamId=g.get('homeTeam_teamId'),
-                            tricode=g.get('homeTeam_teamTricode',''),
-                            name=g.get('homeTeam_teamName',''),
-                            wins=int(g.get('homeTeam_wins') or 0),
-                            losses=int(g.get('homeTeam_losses') or 0),
-                            score=int(g.get('homeTeam_score') or 0),
-                        )
-                    games.append(dict(
-                        gameId=gid,
-                        date=dt.date().isoformat(),
-                        status=status,
-                        tipUtc=g.get('gameDateTimeUTC',''),
-                        arena=g.get('arenaName','') or '',
-                        isUpcoming='final' not in str(status).lower(),
-                        away=away,
-                        home=home,
-                    ))
-                break
-    except Exception:
-        games=[]
+    if not _prefer_espn():
+        try:
+            from nba_api.stats.endpoints import scheduleleaguev2
+            raw_sched=scheduleleaguev2.ScheduleLeagueV2(season=season,timeout=20).get_normalized_dict()['SeasonGames']
+            for window_days in (5,14):
+                candidates=[]
+                for g in raw_sched:
+                    ts=g.get('gameDateTimeUTC') or ''
+                    if not ts:
+                        continue
+                    try:
+                        dt=datetime.fromisoformat(ts.replace('Z','+00:00'))
+                    except ValueError:
+                        continue
+                    if now-timedelta(hours=6)<=dt<=now+timedelta(days=window_days):
+                        candidates.append((dt,g))
+                if candidates:
+                    candidates.sort(key=lambda pair:pair[0])
+                    for dt,g in candidates[:30]:
+                        gid=str(g.get('gameId',''))
+                        live=live_by_id.get(gid)
+                        if live:
+                            status=live.get('gameStatusText') or g.get('gameStatusText','')
+                            away=side(live.get('awayTeam'))
+                            home=side(live.get('homeTeam'))
+                        else:
+                            status=g.get('gameStatusText','')
+                            away=dict(
+                                teamId=g.get('awayTeam_teamId'),
+                                tricode=g.get('awayTeam_teamTricode',''),
+                                name=g.get('awayTeam_teamName',''),
+                                wins=int(g.get('awayTeam_wins') or 0),
+                                losses=int(g.get('awayTeam_losses') or 0),
+                                score=int(g.get('awayTeam_score') or 0),
+                            )
+                            home=dict(
+                                teamId=g.get('homeTeam_teamId'),
+                                tricode=g.get('homeTeam_teamTricode',''),
+                                name=g.get('homeTeam_teamName',''),
+                                wins=int(g.get('homeTeam_wins') or 0),
+                                losses=int(g.get('homeTeam_losses') or 0),
+                                score=int(g.get('homeTeam_score') or 0),
+                            )
+                        games.append(dict(
+                            gameId=gid,
+                            date=dt.date().isoformat(),
+                            status=status,
+                            tipUtc=g.get('gameDateTimeUTC',''),
+                            arena=g.get('arenaName','') or '',
+                            isUpcoming='final' not in str(status).lower(),
+                            away=away,
+                            home=home,
+                        ))
+                    break
+        except Exception:
+            games=[]
 
     if not games and sb_games:
         for g in sb_games:
@@ -178,6 +201,12 @@ def league_schedule(now=None):
                 away=side(g.get('awayTeam')),
                 home=side(g.get('homeTeam')),
             ))
+
+    if not games and not _prefer_espn():
+        try:
+            return espn.league_schedule(now=now,season=season,live_by_id=live_by_id)
+        except Exception:
+            pass
 
     return dict(date=board_date,season=season,games=games)
 
@@ -258,50 +287,58 @@ def matchup_preview(home_id,away_id,season=None):
     hid,aid=int(home_id),int(away_id)
     if hid==aid:
         raise ValueError('Home and away teams must differ')
-    from nba_api.stats.static import teams
-    from nba_api.stats.endpoints import leaguedashteamstats,leaguedashplayerstats,commonteamroster
-    abbr={t['id']:t['abbreviation'] for t in teams.get_teams()}
-    raw_teams=leaguedashteamstats.LeagueDashTeamStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashTeamStats']
-    raw_players=leaguedashplayerstats.LeagueDashPlayerStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashPlayerStats']
-
-    def build_team(tid):
-        match=[r for r in raw_teams if r['TEAM_ID']==tid]
-        if not match:
-            raise ValueError('Team not found')
-        item=rows(match,'TEAM_ID TEAM_NAME GP W L W_PCT PTS REB AST TOV FG_PCT FG3_PCT PLUS_MINUS')[0]
-        item['TEAM_ABBREVIATION']=abbr.get(tid,match[0].get('TEAM_ABBREVIATION',''))
-        return item
-
-    def build_players(tid):
-        plist=sorted([p for p in raw_players if p['TEAM_ID']==tid and p.get('GP',0)>0],key=lambda p:-p.get('MIN',0))
-        meta={}
+    if _prefer_espn():
+        home_team,away_team,home_players,away_players=espn.matchup_data(hid,aid,season)
+    else:
+        from nba_api.stats.static import teams
+        from nba_api.stats.endpoints import leaguedashteamstats,leaguedashplayerstats,commonteamroster
+        abbr={t['id']:t['abbreviation'] for t in teams.get_teams()}
         try:
-            r_rows=commonteamroster.CommonTeamRoster(team_id=tid,season=season,timeout=10).get_normalized_dict()['CommonTeamRoster']
-            meta={
-                r['PLAYER_ID']:dict(
-                    POSITION=r.get('POSITION','') or '',
-                    NUM=str(r.get('NUM','') or ''),
-                    HEIGHT=r.get('HEIGHT','') or '',
-                    WEIGHT=str(r.get('WEIGHT','') or ''),
-                    AGE=r.get('AGE'),
-                    EXP=str(r.get('EXP','') or ''),
-                    SCHOOL=r.get('SCHOOL','') or '',
-                )
-                for r in r_rows
-            }
-        except Exception:
-            pass
-        out=rows(plist,PLAYER_STAT_FIELDS)
-        for p in out:
-            info=meta.get(p['PLAYER_ID'],{})
-            for k in ('POSITION','NUM','HEIGHT','WEIGHT','EXP','SCHOOL'):
-                p[k]=info.get(k,'')
-            if info.get('AGE') is not None:
-                p['AGE']=info['AGE']
-        return out
+            raw_teams=leaguedashteamstats.LeagueDashTeamStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashTeamStats']
+            raw_players=leaguedashplayerstats.LeagueDashPlayerStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashPlayerStats']
 
-    home_team,away_team=build_team(hid),build_team(aid)
-    home_players,away_players=build_players(hid),build_players(aid)
+            def build_team(tid):
+                match=[r for r in raw_teams if r['TEAM_ID']==tid]
+                if not match:
+                    raise ValueError('Team not found')
+                item=rows(match,'TEAM_ID TEAM_NAME GP W L W_PCT PTS REB AST TOV FG_PCT FG3_PCT PLUS_MINUS')[0]
+                item['TEAM_ABBREVIATION']=abbr.get(tid,match[0].get('TEAM_ABBREVIATION',''))
+                return item
+
+            def build_players(tid):
+                plist=sorted([p for p in raw_players if p['TEAM_ID']==tid and p.get('GP',0)>0],key=lambda p:-p.get('MIN',0))
+                meta={}
+                try:
+                    r_rows=commonteamroster.CommonTeamRoster(team_id=tid,season=season,timeout=10).get_normalized_dict()['CommonTeamRoster']
+                    meta={
+                        r['PLAYER_ID']:dict(
+                            POSITION=r.get('POSITION','') or '',
+                            NUM=str(r.get('NUM','') or ''),
+                            HEIGHT=r.get('HEIGHT','') or '',
+                            WEIGHT=str(r.get('WEIGHT','') or ''),
+                            AGE=r.get('AGE'),
+                            EXP=str(r.get('EXP','') or ''),
+                            SCHOOL=r.get('SCHOOL','') or '',
+                        )
+                        for r in r_rows
+                    }
+                except Exception:
+                    pass
+                out=rows(plist,PLAYER_STAT_FIELDS)
+                for p in out:
+                    info=meta.get(p['PLAYER_ID'],{})
+                    for k in ('POSITION','NUM','HEIGHT','WEIGHT','EXP','SCHOOL'):
+                        p[k]=info.get(k,'')
+                    if info.get('AGE') is not None:
+                        p['AGE']=info['AGE']
+                return out
+
+            home_team,away_team=build_team(hid),build_team(aid)
+            home_players,away_players=build_players(hid),build_players(aid)
+        except ValueError:
+            raise
+        except Exception:
+            home_team,away_team,home_players,away_players=espn.matchup_data(hid,aid,season)
     prediction=compute_matchup_prediction(home_team,away_team,home_players,away_players)
     return dict(
         season=season,
@@ -313,8 +350,13 @@ def matchup_preview(home_id,away_id,season=None):
 def team_roster_stats(team_id,season=None):
     season=validate_season(season or current_season())
     tid=int(team_id)
+    if _prefer_espn():
+        return espn.team_roster_stats(tid,season)
     from nba_api.stats.endpoints import leaguedashplayerstats,commonteamroster
-    raw=leaguedashplayerstats.LeagueDashPlayerStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashPlayerStats']
+    try:
+        raw=leaguedashplayerstats.LeagueDashPlayerStats(season=season,per_mode_detailed='PerGame',timeout=20).get_normalized_dict()['LeagueDashPlayerStats']
+    except Exception:
+        return espn.team_roster_stats(tid,season)
     players=sorted([p for p in raw if p['TEAM_ID']==tid and p.get('GP',0)>0],key=lambda p:-p.get('MIN',0))
     if not players:
         raise ValueError('Missing player data')
@@ -347,8 +389,13 @@ def team_roster_stats(team_id,season=None):
 def player_detail(player_id,season=None):
     season=validate_season(season or current_season())
     pid=int(player_id)
+    if _prefer_espn():
+        return espn.player_detail(pid,season)
     from nba_api.stats.endpoints import playergamelog
-    raw=playergamelog.PlayerGameLog(player_id=pid,season=season,timeout=20).get_normalized_dict()['PlayerGameLog']
+    try:
+        raw=playergamelog.PlayerGameLog(player_id=pid,season=season,timeout=20).get_normalized_dict()['PlayerGameLog']
+    except Exception:
+        return espn.player_detail(pid,season)
     recent_games=rows(raw[:10],GAMELOG_FIELDS)
     games=rows(list(reversed(raw[:7])),GAMELOG_FIELDS)
     avg_keys=('MIN','PTS','REB','OREB','DREB','AST','STL','BLK','TOV','PF',
