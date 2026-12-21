@@ -341,3 +341,52 @@ test("createUpdateService manages native download, progress, permission, install
   assert.equal(ws.phase, "needs-install");
   assert.equal(ws.version, "1.4.0");
 });
+
+test("markdownParser parses headings, lists, tables, code blocks, quotes, rules, and inline formatting", () => {
+  const { parseMarkdown, parseInline } = require("../src/markdownParser");
+  const md = [
+    "# Matchup Summary",
+    "## Top Picks",
+    "### Watchlist",
+    "**BOS** vs *NYK* with `L7` & [NBA](https://www.nba.com) <b>raw</b>",
+    "- Primary bullet",
+    "  - Nested bullet",
+    "1. Step one",
+    "2. Step two",
+    "| Player | PTS | REB |",
+    "| :--- | ---: | ---: |",
+    "| Jayson Tatum | 27.4 | 7.1 |",
+    "| Jaylen Brown | 26.2 | 6.0 |",
+    "```text",
+    "line 1",
+    "line 2",
+    "```",
+    "> Verify starting lineups before tip.",
+    "---",
+  ].join("\n");
+
+  const blocks = parseMarkdown(md);
+  assert.equal(blocks[0].kind, "heading");
+  assert.equal(blocks[0].level, 1);
+  assert.equal(blocks[1].level, 2);
+  assert.equal(blocks[2].level, 3);
+  assert.equal(blocks[3].kind, "paragraph");
+  assert.equal(blocks[4].kind, "bullet");
+  assert.equal(blocks[5].kind, "bullet");
+  assert.equal(blocks[5].depth, 1);
+  assert.equal(blocks[6].kind, "numbered");
+  const table = blocks.find((b) => b.kind === "table");
+  assert.ok(table, "Must parse Markdown tables");
+  assert.deepEqual(table.headers, ["Player", "PTS", "REB"]);
+  assert.equal(table.rows.length, 2);
+  const code = blocks.find((b) => b.kind === "code");
+  assert.ok(code && code.text.includes("line 2"), "Must parse fenced code blocks");
+  assert.ok(blocks.some((b) => b.kind === "quote"));
+  assert.ok(blocks.some((b) => b.kind === "rule"));
+
+  const spans = parseInline("**BOS** *NYK* `L7` [NBA](https://www.nba.com)");
+  assert.ok(spans.some((s) => s.kind === "bold" && s.text === "BOS"));
+  assert.ok(spans.some((s) => s.kind === "italic" && s.text === "NYK"));
+  assert.ok(spans.some((s) => s.kind === "code" && s.text === "L7"));
+  assert.ok(spans.some((s) => s.kind === "link" && s.url === "https://www.nba.com"));
+});

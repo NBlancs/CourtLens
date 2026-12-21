@@ -277,13 +277,27 @@ export default function PlayerProfile({
                     gap: 8,
                   }}
                 >
-                  <View style={{ flex: 1 }}>
-                    <T display bold size={14} color={colors.textPrimary}>
-                      {g.MATCHUP}
-                    </T>
-                    <T size={11} tabular color={colors.textMuted}>
-                      {g.GAME_DATE} · {num(g.MIN)} MIN · +/- {num(g.PLUS_MINUS)}
-                    </T>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                      flex: 1,
+                    }}
+                  >
+                    <TeamLogo
+                      team={String(g.MATCHUP || "").trim().split(/\s+/).pop()}
+                      size={22}
+                      optional
+                    />
+                    <View style={{ flex: 1 }}>
+                      <T display bold size={14} color={colors.textPrimary}>
+                        {g.MATCHUP}
+                      </T>
+                      <T size={11} tabular color={colors.textMuted}>
+                        {g.GAME_DATE} · {num(g.MIN)} MIN · +/- {num(g.PLUS_MINUS)}
+                      </T>
+                    </View>
                   </View>
                   <View
                     style={{

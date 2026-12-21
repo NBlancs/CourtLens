@@ -202,6 +202,16 @@ export default function Game({ apiUrl, onAskPlayer }) {
           {field("home", "Home", "BOS")}
           {field("away", "Away", "NYK")}
         </View>
+        {(inputs.away.trim() || inputs.home.trim()) && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <TeamLogo team={inputs.away} size={26} optional />
+            <T display bold size={13} color={colors.textSecondary}>
+              {(inputs.away || "AWAY").toUpperCase()} @{" "}
+              {(inputs.home || "HOME").toUpperCase()}
+            </T>
+            <TeamLogo team={inputs.home} size={26} optional />
+          </View>
+        )}
         <View style={row}>{field("season", "Season", "2026-27")}</View>
         <View style={row}>
           {field("tip", "Tip with UTC offset", "2026-12-22T19:30:00-05:00")}

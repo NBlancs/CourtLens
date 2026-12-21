@@ -30,6 +30,10 @@ def require_access_token():
     return os.getenv('REQUIRE_ACCESS_TOKEN', '').strip().lower() in ('1', 'true', 'yes')
 
 
+def rate_limit_enabled():
+    return os.getenv('ENABLE_RATE_LIMIT', '').strip().lower() in ('1', 'true', 'yes')
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 _origins = parse_origins(os.getenv('WEB_ORIGIN'))
 if _origins:
@@ -56,21 +60,21 @@ def valid_body(action, body):
         return False
     if action == 'chat':
         msg = body.get('message')
-        if not isinstance(msg, str) or not 0 < len(msg.strip()) <= 2000:
+        if not isinstance(msg, str) or not 0 < len(msg.strip()) <= 4000:
             return False
         hist = body.get('history')
         if hist is not None:
-            if not isinstance(hist, list) or len(hist) > 8:
+            if not isinstance(hist, list) or len(hist) > 20:
                 return False
             for item in hist:
                 if (not isinstance(item, dict)
                         or item.get('role') not in ('user', 'assistant')
                         or not isinstance(item.get('content'), str)
-                        or len(item['content']) > 2000):
+                        or len(item['content']) > 16000):
                     return False
         if body.get('search') is not None and not isinstance(body.get('search'), bool):
             return False
-        if body.get('context') is not None and len(json.dumps(body['context'])) > 12000:
+        if body.get('context') is not None and len(json.dumps(body['context'])) > 24000:
             return False
         return set(body.keys()) <= {'message', 'history', 'context', 'search'}
     if action in PUBLIC_ACTIONS:
@@ -98,7 +102,7 @@ def execute(action: Literal['stats','report','forecast','teams','roster','player
         return error(400, 'Invalid request fields')
     try:
         stateless = is_public or action == 'chat'
-        if os.getenv('DATABASE_URL'):
+        if rate_limit_enabled() and os.getenv('DATABASE_URL'):
             if stateless:
                 try:
                     if not reserve():

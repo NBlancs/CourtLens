@@ -66,7 +66,7 @@ class Hosted(unittest.TestCase):
     def test_fail_closed(self):
         with patch.dict(os.environ, DATABASE_URL=''):
             self.assertEqual(self.client.post('/stats',json={},headers=self.headers).status_code,503)
-        with patch('main.reserve',return_value=False):
+        with patch.dict(os.environ, ENABLE_RATE_LIMIT='true'), patch('main.reserve',return_value=False):
             self.assertEqual(self.client.post('/report',json={'id':'s'},headers=self.headers).status_code,429)
 
     @patch('main.reserve',return_value=True)
@@ -240,8 +240,11 @@ class Hosted(unittest.TestCase):
         with patch.dict(os.environ, REQUIRE_ACCESS_TOKEN='true'):
             self.assertEqual(self.client.post('/chat', json={'message': 'Hi'}).status_code, 401)
             self.assertEqual(self.client.post('/stats', json={}).status_code, 401)
-        self.assertEqual(self.client.post('/chat', json={'message': 'x' * 2001}).status_code, 400)
-        with patch('main.reserve', return_value=False):
+        self.assertEqual(self.client.post('/chat', json={'message': 'x' * 4001}).status_code, 400)
+        with patch('main.reserve', return_value=False), \
+             patch('app.league_teams', return_value=[]):
+            self.assertEqual(self.client.post('/teams', json={'season': '2026-27'}).status_code, 200)
+        with patch.dict(os.environ, ENABLE_RATE_LIMIT='true'), patch('main.reserve', return_value=False):
             self.assertEqual(self.client.post('/teams', json={'season': '2026-27'}).status_code, 429)
         with patch('main.reserve', side_effect=OSError('port 5432 blocked')), \
              patch('app.league_schedule', return_value={'date': '2026-12-21', 'season': '2026-27', 'games': []}):
@@ -625,3 +628,21 @@ class Hosted(unittest.TestCase):
              patch('espn.league_teams', return_value=fake_teams) as lt_fb:
             self.assertEqual(app.league_teams('2026-27'), fake_teams)
             lt_fb.assert_called_once_with('2026-27')
+
+    def test_chat_long_history_and_no_default_rate_limit(self):
+        long_history = [
+            {'role': 'user' if i % 2 == 0 else 'assistant', 'content': ('Long analysis ' * 400).strip()}
+            for i in range(12)
+        ]
+        with patch('main.reserve', side_effect=AssertionError('single-user chat must not call rate limiter')) as _, \
+             patch('app.chat', return_value={'reply': '## Verdict\n**BOS** leads', 'citations': [], 'model': 'deepseek-flash', 'searched': False}) as chat_fn:
+            r = self.client.post('/chat', json={
+                'message': 'Follow up question ' * 100,
+                'history': long_history,
+                'context': {'note': 'x' * 16000},
+                'search': True,
+            })
+            self.assertEqual(r.status_code, 200, r.text)
+            chat_fn.assert_called_once()
+        self.assertEqual(self.client.post('/chat', json={'message': '   '}).status_code, 400)
+        self.assertEqual(self.client.post('/chat', json={'message': 'y' * 4001}).status_code, 400)

@@ -151,21 +151,24 @@ export default function MatchupView({
               gap: 10,
             }}
           >
-            <View style={{ ...row, justifyContent: "space-between" }}>
-              <View>
-                <T
-                  display
-                  uppercase
-                  weight="600"
-                  size={11}
-                  letterSpacing={0.7}
-                  color={colors.textSecondary}
-                >
-                  Projected Winner
-                </T>
-                <T display weight="800" size={22} color={colors.accent}>
-                  {pred.predictedWinner.tricode} · {pred.predictedWinner.name}
-                </T>
+            <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                <TeamLogo team={pred.predictedWinner} size={38} />
+                <View style={{ flex: 1 }}>
+                  <T
+                    display
+                    uppercase
+                    weight="600"
+                    size={11}
+                    letterSpacing={0.7}
+                    color={colors.textSecondary}
+                  >
+                    Projected Winner
+                  </T>
+                  <T display weight="800" size={22} color={colors.accent}>
+                    {pred.predictedWinner.tricode} · {pred.predictedWinner.name}
+                  </T>
+                </View>
               </View>
               <T display bold tabular size={20} color={colors.textPrimary}>
                 {pred.predictedWinner.side === "home"
@@ -177,12 +180,18 @@ export default function MatchupView({
 
             <View style={{ gap: 4 }}>
               <View style={{ ...row, justifyContent: "space-between" }}>
-                <T display bold tabular size={12} color={colors.textSecondary}>
-                  {awayCode} {pred.awayEdgePct}%
-                </T>
-                <T display bold tabular size={12} color={colors.accent}>
-                  {homeCode} {pred.homeEdgePct}%
-                </T>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <TeamLogo team={awayTeam} size={16} />
+                  <T display bold tabular size={12} color={colors.textSecondary}>
+                    {awayCode} {pred.awayEdgePct}%
+                  </T>
+                </View>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <T display bold tabular size={12} color={colors.accent}>
+                    {homeCode} {pred.homeEdgePct}%
+                  </T>
+                  <TeamLogo team={homeTeam} size={16} />
+                </View>
               </View>
               <View
                 style={{
@@ -244,17 +253,26 @@ export default function MatchupView({
                   <T display bold size={14} color={colors.textPrimary}>
                     {c.name} ({c.weight}%)
                   </T>
-                  <Badge
-                    label={
-                      c.favored === "home"
-                        ? `${homeCode} edge`
-                        : c.favored === "away"
-                          ? `${awayCode} edge`
-                          : "Even"
-                    }
-                    tone={c.favored === "even" ? "push" : "hit"}
-                    style={{ paddingVertical: 2, paddingHorizontal: 8 }}
-                  />
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {c.favored !== "even" && (
+                      <TeamLogo
+                        team={c.favored === "home" ? homeTeam : awayTeam}
+                        size={16}
+                        optional
+                      />
+                    )}
+                    <Badge
+                      label={
+                        c.favored === "home"
+                          ? `${homeCode} edge`
+                          : c.favored === "away"
+                            ? `${awayCode} edge`
+                            : "Even"
+                      }
+                      tone={c.favored === "even" ? "push" : "hit"}
+                      style={{ paddingVertical: 2, paddingHorizontal: 8 }}
+                    />
+                  </View>
                 </View>
                 <T size={12} tabular color={colors.accent}>
                   {awayCode}: {c.awayValue} vs {homeCode}: {c.homeValue}
@@ -279,6 +297,8 @@ export default function MatchupView({
                   label: `${awayCode} @ ${homeCode} Matchup`,
                   data: {
                     matchup: `${awayCode} @ ${homeCode}`,
+                    awayTeam: awayCode,
+                    homeTeam: homeCode,
                     tipUtc: game?.tipUtc,
                     winner: pred.predictedWinner,
                     homeEdgePct: pred.homeEdgePct,
@@ -315,6 +335,10 @@ export default function MatchupView({
         <Card>
           <View style={{ ...row, justifyContent: "space-between" }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <TeamLogo
+                team={sideTab === "Away" ? awayTeam : homeTeam}
+                size={22}
+              />
               <Users size={16} color={colors.accent} />
               <T display bold size={18} color={colors.textPrimary}>
                 Players Playing ({activePlayers.length})

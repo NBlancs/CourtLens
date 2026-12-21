@@ -6,6 +6,13 @@ Work from this root. Follow docs/PHASES.md in order. The archived handoff descri
 
 Every feature, screen, button, input, card, badge, and UI component used in CourtLens MUST adhere strictly to [designs.md](designs.md). Use only the defined color palette (`#0A0C09`, `#1B1F1A`, `#2D3F0E`, `#8CB31D`, and its derived semantic tokens), the NBA-esque typography (`Barlow Condensed` / `Barlow` with tabular numerals), and the shared layout/component primitives in `mobile/src/ui.js`. Do not introduce off-palette colors, unapproved fonts, or ad-hoc component styling.
 
+## Mobile Keyboard & Input Visibility
+
+Every screen containing text inputs (especially `Chat`) MUST keep active input fields and composers clearly visible above the soft keyboard on **both Android and iOS**:
+- Always configure the root `KeyboardAvoidingView` with `behavior="padding"` on both iOS and Android (never `Platform.OS === "ios" ? "padding" : undefined`, as Android edge-to-edge mode does not rely on `adjustResize` alone to lift fixed composers).
+- Track soft keyboard visibility (`Keyboard.addListener`) and hide the bottom `NavDock` while the keyboard is open so fixed bottom composers sit cleanly above the keyboard without being obscured.
+- Set `keyboardShouldPersistTaps="handled"` on `ScrollView`s containing inputs, and scroll active chat threads to the bottom on focus/keyboard show. Keep the automated check in `mobile/tests/design.test.js` passing.
+
 ## courtlens-release
 
 Follow [the release skill](skills/courtlens-release/SKILL.md) whenever versioning, building an Android release APK, or publishing a GitHub Release (`gh release`) with release notes for CourtLens's in-app updater.

@@ -74,7 +74,7 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
     'barStyle="dark-content"',
   ];
 
-  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js", "src/Markdown.js"]) {
     const src = read(rel);
     for (const token of forbidden) {
       assert.ok(
@@ -108,12 +108,12 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   const splashPlugin = cfg.plugins.find((p) => Array.isArray(p) && p[0] === "expo-splash-screen")[1];
   assert.equal(splashPlugin.dark.image, "./assets/courtlens-mark.png");
   assert.equal(splashPlugin.dark.backgroundColor, "#0A0C09");
-  assert.match(configSrc, /version:\s*"1\.3\.1"/);
-  assert.equal(cfg.android.versionCode, 6);
+  assert.match(configSrc, /version:\s*"1\.3\.2"/);
+  assert.equal(cfg.android.versionCode, 7);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.3.1");
+  assert.equal(pkg.version, "1.3.2");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "1.3.1");
+  assert.equal(APP_VERSION, "1.3.2");
   assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
   assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });
@@ -135,6 +135,7 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
   assert.match(matchupSrc, /criteria/);
   assert.match(matchupSrc, /methodology/);
   assert.match(matchupSrc, /PlayerProfile/);
+  assert.match(matchupSrc, /<TeamLogo team=\{pred\.predictedWinner\}/);
 
   const chatSrc = read("src/Chat.js");
   assert.match(chatSrc, /chat/);
@@ -143,17 +144,26 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
   assert.match(chatSrc, /ScrollView/);
   assert.match(chatSrc, /scrollToEnd/);
   assert.match(chatSrc, /response\.text\(\)/);
+  assert.match(chatSrc, /<Markdown\b/);
+  assert.match(chatSrc, /ChevronDown/);
+  assert.match(chatSrc, /openSources/);
+  assert.match(chatSrc, /Sources \(/);
+  assert.match(chatSrc, /<TeamLogo\b/);
+  assert.match(chatSrc, /<Headshot\b/);
 
   const gameSrc = read("src/Game.js");
   assert.match(gameSrc, /player/);
   assert.match(gameSrc, /onAskPlayer/);
   assert.match(gameSrc, /PlayerProfile/);
+  assert.match(gameSrc, /<TeamLogo team=\{inputs\.home\}/);
+  assert.match(gameSrc, /<TeamLogo team=\{inputs\.away\}/);
   assert.match(statsSrc, /PlayerProfile/);
 
   const profileSrc = read("src/PlayerProfile.js");
   assert.match(profileSrc, /All Avg Stats/);
   assert.match(profileSrc, /L7 Avg/);
   assert.match(profileSrc, /Recent Games/);
+  assert.match(profileSrc, /<TeamLogo team=/);
   for (const field of ["OREB", "DREB", "FG3A", "FTA", "PF", "NBA_FANTASY_PTS", "DD2", "TD3"]) {
     assert.ok(profileSrc.includes(field), `PlayerProfile.js missing stat field: ${field}`);
   }
@@ -172,6 +182,15 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
   assert.match(appSrc, /<UpdateSheet\b/);
   assert.match(appSrc, /courtlens-icon\.png/);
   assert.match(appSrc, /Backend Server/);
+  assert.match(appSrc, /behavior="padding"/);
+  assert.ok(!appSrc.includes('Platform.OS === "ios" ? "padding" : undefined'), "KeyboardAvoidingView must pad on Android as well as iOS");
+  assert.match(appSrc, /Keyboard\.addListener/);
+  assert.match(appSrc, /!keyboardVisible && \(\s*<NavDock/);
+  assert.match(appSrc, /<TeamLogo\b/);
+
+  const agentsSrc = fs.readFileSync(path.resolve(mobileDir, "..", "AGENTS.md"), "utf8");
+  assert.match(agentsSrc, /Mobile Keyboard & Input Visibility/);
+  assert.match(agentsSrc, /behavior="padding"/);
 
   const sheetSrc = read("src/UpdateSheet.js");
   assert.match(sheetSrc, /courtlens-mark\.png/);

@@ -5,8 +5,9 @@ import { colors, radii } from "./ui";
 import { playerKey, teamKey } from "./mediaLookup";
 import { teams, players } from "../assets/nba";
 
-export function TeamLogo({ team, size = 32 }) {
+export function TeamLogo({ team, size = 32, optional = false }) {
   const source = teams[teamKey(team)];
+  if (!source && optional) return null;
   return source ? (
     <Image accessible={false} source={source} resizeMode="contain" fadeDuration={0}
       style={{ width: size, height: size }} />

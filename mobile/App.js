@@ -1,8 +1,9 @@
-import { Headshot } from "./src/Media";
+import { Headshot, TeamLogo } from "./src/Media";
 import React, { useState, useRef, useEffect } from "react";
 import {
   AppState,
   Image,
+  Keyboard,
   ScrollView,
   View,
   StatusBar,
@@ -111,18 +112,22 @@ function Pick({ p }) {
   return (
     <Card variant={isRanked ? "ranked" : "default"}>
       <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
-        <Headshot player={p.player} optional />
+        <Headshot player={p.player} size={44} optional />
         <View style={{ flex: 1, gap: 2 }}>
-          <T
-            display
-            bold
-            uppercase
-            size={12}
-            letterSpacing={0.6}
-            color={colors.accent}
-          >
-            {p.team} / {p.opponent} · {p.position}
-          </T>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <TeamLogo team={p.team} size={16} optional />
+            <T
+              display
+              bold
+              uppercase
+              size={12}
+              letterSpacing={0.6}
+              color={colors.accent}
+            >
+              {p.team} / {p.opponent} · {p.position}
+            </T>
+            <TeamLogo team={p.opponent} size={16} optional />
+          </View>
           <T display bold size={22} lineHeight={26} color={colors.textPrimary}>
             {p.player}
           </T>
@@ -285,11 +290,27 @@ function SlipBlock({ heading, items, fallback }) {
           borderColor: colors.borderSubtle,
           paddingHorizontal: 12,
           paddingVertical: 10,
+          gap: 6,
         }}
       >
-        <T size={14} tabular color={items.length ? colors.textPrimary : colors.textMuted}>
-          {items.length ? items.map(label).join("\n") : fallback}
-        </T>
+        {items.length ? (
+          items.map((item, idx) => (
+            <View
+              key={idx}
+              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+            >
+              <Headshot player={item.player} size={24} optional />
+              <TeamLogo team={item.team} size={16} optional />
+              <T size={14} tabular color={colors.textPrimary} style={{ flex: 1 }}>
+                {label(item)}
+              </T>
+            </View>
+          ))
+        ) : (
+          <T size={14} tabular color={colors.textMuted}>
+            {fallback}
+          </T>
+        )}
       </View>
     </View>
   );
@@ -505,6 +526,7 @@ export default function App() {
   const [apiDraft, setApiDraft] = useState(stored.apiUrl || defaultApiUrl);
   const [apiNotice, setApiNotice] = useState("");
   const [chatContext, setChatContext] = useState(null);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const updateState = useUpdateState(appUpdater);
   const updateMemory = useRef(null);
   if (updateMemory.current === null) {
@@ -583,6 +605,19 @@ export default function App() {
   };
 
   useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const s1 = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const s2 = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      s1.remove();
+      s2.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     const id = setInterval(() => {
       if (day !== today()) {
         date(today());
@@ -652,10 +687,7 @@ export default function App() {
     <SafeAreaProvider>
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
         <StatusBar barStyle="light-content" backgroundColor={colors.canvas} />
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-        >
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View
             style={{
               width: "100%",
@@ -721,7 +753,7 @@ export default function App() {
               contentContainerStyle={{
                 padding: spacing.lg,
                 gap: spacing.cardGap,
-                paddingBottom: spacing.scrollBottom,
+                paddingBottom: keyboardVisible ? spacing.lg : spacing.scrollBottom,
               }}
             >
               {storageError && (
@@ -869,24 +901,28 @@ export default function App() {
                             padding: 12,
                           }}
                         >
-                          <T size={14} tabular color={colors.textPrimary}>
-                            {label(p)} ·{" "}
-                            <T
-                              display
-                              bold
-                              uppercase
-                              size={12}
-                              color={
-                                bans.some((n) => key(n) === key(p.player))
-                                  ? colors.missText
-                                  : colors.accent
-                              }
-                            >
-                              {bans.some((n) => key(n) === key(p.player))
-                                ? "Banned"
-                                : grade(p).tier}
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                            <Headshot player={p.player} size={30} optional />
+                            <TeamLogo team={p.team} size={18} optional />
+                            <T size={14} tabular color={colors.textPrimary} style={{ flex: 1 }}>
+                              {label(p)} ·{" "}
+                              <T
+                                display
+                                bold
+                                uppercase
+                                size={12}
+                                color={
+                                  bans.some((n) => key(n) === key(p.player))
+                                    ? colors.missText
+                                    : colors.accent
+                                }
+                              >
+                                {bans.some((n) => key(n) === key(p.player))
+                                  ? "Banned"
+                                  : grade(p).tier}
+                              </T>
                             </T>
-                          </T>
+                          </View>
                           <View style={row}>
                             <Button
                               onPress={() => {
@@ -930,6 +966,21 @@ export default function App() {
                     {field("team", "Team", "BOS")}
                     {field("opponent", "Opponent", "NYK")}
                   </View>
+                  {(draft.player.trim() ||
+                    draft.team.trim() ||
+                    draft.opponent.trim()) && (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <Headshot player={draft.player} size={34} optional />
+                      <TeamLogo team={draft.team} size={22} optional />
+                      <TeamLogo team={draft.opponent} size={22} optional />
+                    </View>
+                  )}
                   <Choice
                     items={["PTS", "REB", "AST"]}
                     value={draft.market}
@@ -1134,14 +1185,24 @@ export default function App() {
                       </Button>
                     </View>
                     {bans.map((n) => (
-                      <Button
+                      <View
                         key={n}
-                        icon={RotateCcw}
-                        destructive
-                        onPress={() => ban(bans.filter((x) => x !== n))}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
                       >
-                        Restore {n}
-                      </Button>
+                        <Headshot player={n} size={28} optional />
+                        <Button
+                          icon={RotateCcw}
+                          destructive
+                          style={{ flex: 1 }}
+                          onPress={() => ban(bans.filter((x) => x !== n))}
+                        >
+                          Restore {n}
+                        </Button>
+                      </View>
                     ))}
                   </Card>
 
@@ -1212,18 +1273,20 @@ export default function App() {
               />
             </View>
 
-            <NavDock
-              items={["Board", "Stats", "Game", "Chat", "Settings"]}
-              value={tab}
-              onChange={go}
-              icons={{
-                Board: LayoutDashboard,
-                Stats: BarChart3,
-                Game: Swords,
-                Chat: MessageSquare,
-                Settings: Settings,
-              }}
-            />
+            {!keyboardVisible && (
+              <NavDock
+                items={["Board", "Stats", "Game", "Chat", "Settings"]}
+                value={tab}
+                onChange={go}
+                icons={{
+                  Board: LayoutDashboard,
+                  Stats: BarChart3,
+                  Game: Swords,
+                  Chat: MessageSquare,
+                  Settings: Settings,
+                }}
+              />
+            )}
 
             <UpdateSheet
               visible={!!updateSheet}
