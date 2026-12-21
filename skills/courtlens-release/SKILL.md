@@ -7,7 +7,7 @@ description: Standard operating procedure and runbook for Semantic Versioning, p
 
 Use this skill whenever preparing, versioning, building, and publishing a release for **CourtLens** (`NBlancs/CourtLens`, Android package `com.courtlens.mobile`).
 
-CourtLens's in-app updater (**Settings → Check for updates**) fetches `https://api.github.com/repos/NBlancs/CourtLens/releases/latest`, displays the GitHub Release's Markdown body as in-app release notes, compares `tag_name` against `APP_VERSION`, and links directly to the attached `.apk` release asset.
+CourtLens's in-app updater (auto-check + **UpdateSheet** modal + **Settings → Check for updates**) fetches `https://api.github.com/repos/NBlancs/CourtLens/releases/latest`, renders the GitHub Release's Markdown body cleanly inside the app (plus a one-time "What's new" sheet after upgrading), verifies the `.apk` asset's SHA-256 digest and signing certificate, downloads it in-app with resumable progress, and invokes Android's native `PackageInstaller` dialog to update in place.
 
 ---
 

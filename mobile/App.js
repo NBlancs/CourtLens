@@ -1,5 +1,7 @@
+import { Headshot } from "./src/Media";
 import React, { useState, useRef, useEffect } from "react";
 import {
+  AppState,
   Image,
   ScrollView,
   View,
@@ -37,12 +39,18 @@ import {
   Barlow_600SemiBold,
   Barlow_700Bold,
 } from "@expo-google-fonts/barlow";
-import { read, save } from "./src/storage";
+import { read, save, readUpdateMemory, saveUpdateMemory } from "./src/storage";
 import {
   APP_VERSION,
   RELEASES_PAGE_URL,
-  checkGitHubRelease,
+  SNOOZE_MS,
+  appUpdater,
+  markSeen,
+  shouldAutoCheck,
+  shouldPrompt,
+  whatsNewToShow,
 } from "./src/update";
+import { UpdateSheet } from "./src/UpdateSheet";
 import { apiBase } from "./src/api";
 import { board, key, grade, parseLog } from "./src/model";
 import { sample } from "./src/sample";
@@ -66,6 +74,7 @@ import Stats from "./src/Stats";
 import Chat from "./src/Chat";
 
 const logo = require("./assets/courtlens-mark.png");
+const appIcon = require("./assets/courtlens-icon.png");
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const empty = {
@@ -102,6 +111,7 @@ function Pick({ p }) {
   return (
     <Card variant={isRanked ? "ranked" : "default"}>
       <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
+        <Headshot player={p.player} optional />
         <View style={{ flex: 1, gap: 2 }}>
           <T
             display
@@ -317,129 +327,135 @@ function Slip({ b }) {
   );
 }
 
-function Update() {
-  const [phase, setPhase] = useState("idle");
-  const [release, setRelease] = useState(null);
-  const [err, setErr] = useState("");
+function useUpdateState(service = appUpdater) {
+  const [state, setState] = useState(() => service.getState());
+  useEffect(() => {
+    setState(service.getState());
+    return service.subscribe(setState);
+  }, [service]);
+  return state;
+}
 
-  async function runCheck() {
-    setPhase("checking");
-    setErr("");
-    try {
-      const res = await checkGitHubRelease(APP_VERSION);
-      setRelease(res);
-      setPhase(res.status);
-    } catch (e) {
-      setErr(e?.message || "Unable to reach GitHub Releases.");
-      setPhase("error");
-    }
-  }
-
-  const sizeMb = release?.apkSize
-    ? `${Math.max(1, Math.round(release.apkSize / 1024 / 1024))} MB`
+function Update({ state, onOpen }) {
+  const { phase, version, title, size, percent, message, releaseUrl } = state;
+  const attention =
+    phase === "available" || phase === "ready" || phase === "needs-install";
+  const busy = phase === "checking" || phase === "downloading";
+  const sizeMb = size
+    ? `${Math.max(1, Math.round(size / 1024 / 1024))} MB`
     : "";
 
+  const actionLabel =
+    phase === "available"
+      ? `Update to v${version}`
+      : phase === "downloading"
+        ? `Downloading ${percent ?? 0}%`
+        : phase === "ready"
+          ? `Install v${version}`
+          : phase === "needs-install"
+            ? `View v${version}`
+            : phase === "checking"
+              ? "Checking…"
+              : "Check for updates";
+
   return (
-    <Card variant={phase === "available" ? "ranked" : "default"}>
-      <View style={{ ...row, justifyContent: "space-between" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Download size={18} color={colors.accent} strokeWidth={2.2} />
-          <T display bold size={20} color={colors.textPrimary}>
-            CourtLens v{APP_VERSION}
-          </T>
+    <Card variant={attention ? "ranked" : "default"}>
+      <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+          <Image
+            source={appIcon}
+            resizeMode="contain"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: colors.borderAccent,
+            }}
+          />
+          <View style={{ flex: 1 }}>
+            <T display bold size={20} color={colors.textPrimary}>
+              CourtLens v{APP_VERSION}
+            </T>
+            <T size={12} color={colors.textSecondary}>
+              In-app updates · NBlancs/CourtLens
+            </T>
+          </View>
         </View>
-        {release?.version && (
+        {!!version && phase !== "idle" && (
           <Badge
-            label={`v${release.version}`}
-            sublabel={phase === "available" ? "Update" : "Latest"}
-            tone={phase === "available" ? "hit" : "push"}
+            label={`v${version}`}
+            sublabel={attention ? "Update" : phase === "up-to-date" ? "Latest" : undefined}
+            tone={attention ? "hit" : "push"}
             style={{ paddingVertical: 4 }}
           />
         )}
       </View>
-      <T size={13} color={colors.textSecondary}>
-        GitHub Releases · NBlancs/CourtLens
-      </T>
 
       {phase === "idle" && (
         <T size={13} color={colors.textSecondary}>
-          Check GitHub Releases for new Android APKs and release notes.
+          Downloads and verifies Android APK releases directly inside CourtLens.
         </T>
       )}
       {phase === "checking" && (
         <Callout tone="push">Checking GitHub Releases…</Callout>
       )}
       {phase === "up-to-date" && (
-        <Callout tone="hit">
-          Up to date on v{APP_VERSION}.
-          {release?.notes ? " Latest release notes shown below." : ""}
-        </Callout>
+        <Callout tone="hit">Up to date on v{APP_VERSION}.</Callout>
       )}
-      {phase === "available" && (
+      {(phase === "available" || phase === "needs-install") && (
         <Callout tone="hit">
-          New release available: {release?.title || `v${release?.version}`}
+          New release available: {title || `v${version}`}
           {sizeMb ? ` · ${sizeMb}` : ""}
         </Callout>
       )}
-      {phase === "error" && <Callout tone="miss">{err}</Callout>}
-
-      {!!release?.notes && (
-        <View
-          style={{
-            backgroundColor: colors.surfaceElevated,
-            borderRadius: radii.tile,
-            borderWidth: 1,
-            borderColor: colors.borderSubtle,
-            padding: 12,
-            gap: 6,
-          }}
-        >
-          <T
-            display
-            bold
-            uppercase
-            size={11}
-            letterSpacing={0.8}
-            color={colors.accent}
+      {phase === "downloading" && (
+        <View style={{ gap: 6 }}>
+          <View
+            style={{
+              height: 6,
+              borderRadius: radii.pill,
+              backgroundColor: colors.surfaceElevated,
+              overflow: "hidden",
+            }}
           >
-            Release Notes · v{release.version}
-          </T>
-          <T selectable size={13} color={colors.textPrimary}>
-            {release.notes}
+            <View
+              style={{
+                height: "100%",
+                width: `${percent ?? 0}%`,
+                backgroundColor: colors.accent,
+              }}
+            />
+          </View>
+          <T size={12} tabular color={colors.textSecondary}>
+            Downloading v{version} · {percent ?? 0}%
+            {sizeMb ? ` of ${sizeMb}` : ""}
           </T>
         </View>
       )}
+      {phase === "ready" && (
+        <Callout tone="hit">
+          CourtLens v{version} is verified and ready to install.
+        </Callout>
+      )}
+      {phase === "error" && (
+        <Callout tone="miss">{message || "Update check failed."}</Callout>
+      )}
 
       <View style={row}>
-        {phase === "available" && (
-          <Button
-            primary
-            pill
-            icon={Download}
-            onPress={() =>
-              Linking.openURL(
-                release?.apkUrl || release?.htmlUrl || RELEASES_PAGE_URL,
-              ).catch(() => {})
-            }
-          >
-            {`Download APK (v${release?.version || APP_VERSION})`}
-          </Button>
-        )}
         <Button
+          primary={attention}
           pill
-          icon={RefreshCw}
-          disabled={phase === "checking"}
-          onPress={runCheck}
+          icon={attention ? Download : RefreshCw}
+          onPress={onOpen}
         >
-          {phase === "checking" ? "Checking…" : "Check for updates"}
+          {busy && phase === "checking" ? "Checking…" : actionLabel}
         </Button>
         <Button
           pill
           icon={ExternalLink}
           onPress={() =>
-            Linking.openURL(release?.htmlUrl || RELEASES_PAGE_URL).catch(
-              () => {},
-            )
+            Linking.openURL(releaseUrl || RELEASES_PAGE_URL).catch(() => {})
           }
         >
           View on GitHub
@@ -489,7 +505,82 @@ export default function App() {
   const [apiDraft, setApiDraft] = useState(stored.apiUrl || defaultApiUrl);
   const [apiNotice, setApiNotice] = useState("");
   const [chatContext, setChatContext] = useState(null);
+  const updateState = useUpdateState(appUpdater);
+  const updateMemory = useRef(null);
+  if (updateMemory.current === null) {
+    updateMemory.current = readUpdateMemory();
+  }
+  const [updateSheet, setUpdateSheet] = useState(null);
+  const offeredVersion = useRef(null);
   const scroll = useRef();
+
+  const rememberUpdate = (next) => {
+    updateMemory.current = next;
+    saveUpdateMemory(next);
+  };
+
+  useEffect(() => {
+    const wn = whatsNewToShow(updateMemory.current, APP_VERSION);
+    rememberUpdate(markSeen(updateMemory.current, APP_VERSION));
+    if (wn) setUpdateSheet({ mode: "whats-new", whatsNew: wn });
+
+    const autoCheck = (force) => {
+      const at = Date.now();
+      if (!force && !shouldAutoCheck(updateMemory.current, at)) return;
+      rememberUpdate({ ...updateMemory.current, lastAutoCheckAt: at });
+      void appUpdater.check({ quiet: true });
+    };
+
+    autoCheck(true);
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") autoCheck(false);
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (updateSheet || !updateState.version) return;
+    const keyTag = `${updateState.version}:${updateState.phase}`;
+    if (offeredVersion.current === keyTag) return;
+    if (!shouldPrompt(updateState, updateMemory.current)) return;
+    offeredVersion.current = keyTag;
+    setUpdateSheet({ mode: "update" });
+  }, [updateSheet, updateState]);
+
+  const openUpdateSheet = () => {
+    const cur = appUpdater.getState();
+    if (
+      cur.phase === "idle" ||
+      cur.phase === "up-to-date" ||
+      (cur.phase === "error" && !cur.version)
+    ) {
+      void appUpdater.check();
+    }
+    setUpdateSheet({ mode: "update" });
+  };
+
+  const closeUpdateSheet = (later) => {
+    if (later && updateSheet?.mode === "update" && updateState.version) {
+      rememberUpdate({
+        ...updateMemory.current,
+        snoozedVersion: updateState.version,
+        snoozedUntil: Date.now() + SNOOZE_MS,
+      });
+    }
+    setUpdateSheet(null);
+  };
+
+  const onApplyingUpdate = (applied) => {
+    if (!applied?.version) return;
+    rememberUpdate({
+      ...updateMemory.current,
+      whatsNew: {
+        version: applied.version,
+        title: applied.title,
+        notes: applied.notes,
+      },
+    });
+  };
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -1054,7 +1145,7 @@ export default function App() {
                     ))}
                   </Card>
 
-                  <Update />
+                  <Update state={updateState} onOpen={openUpdateSheet} />
 
                   <Card>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1132,6 +1223,15 @@ export default function App() {
                 Chat: MessageSquare,
                 Settings: Settings,
               }}
+            />
+
+            <UpdateSheet
+              visible={!!updateSheet}
+              sheet={updateSheet}
+              service={appUpdater}
+              state={updateState}
+              onClose={closeUpdateSheet}
+              onApplying={onApplyingUpdate}
             />
           </View>
         </KeyboardAvoidingView>

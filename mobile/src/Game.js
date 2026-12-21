@@ -1,3 +1,4 @@
+import { Headshot, TeamLogo } from "./Media";
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
 import {
@@ -256,9 +257,12 @@ export default function Game({ apiUrl, onAskPlayer }) {
                   padding: 12,
                 }}
               >
-                <T display bold size={19} color={colors.textPrimary} tabular>
-                  {t.TEAM_NAME} · {t.W}–{t.L}
-                </T>
+                <View style={{ ...row, flexWrap: "nowrap" }}>
+                  <TeamLogo team={t} />
+                  <T style={{ flex: 1 }} display bold size={19} color={colors.textPrimary} tabular>
+                    {t.TEAM_NAME} · {t.W}–{t.L}
+                  </T>
+                </View>
                 <T
                   display
                   bold
@@ -290,6 +294,7 @@ export default function Game({ apiUrl, onAskPlayer }) {
                       style={({ pressed }) => ({
                         minHeight: 44,
                         flexDirection: "row",
+                        gap: spacing.sm,
                         alignItems: "center",
                         justifyContent: "space-between",
                         borderRadius: radii.stripCell,
@@ -305,6 +310,7 @@ export default function Game({ apiUrl, onAskPlayer }) {
                         opacity: pressed ? 0.82 : 1,
                       })}
                     >
+                      <Headshot player={p} size={32} />
                       <T
                         size={13}
                         tabular

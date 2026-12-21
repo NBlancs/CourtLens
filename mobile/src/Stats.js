@@ -1,3 +1,4 @@
+import { Headshot, TeamLogo } from "./Media";
 import React, { useState, useEffect } from "react";
 import { View, Pressable } from "react-native";
 import {
@@ -340,7 +341,8 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
       {selectedTeam && view === "Teams" && (
         <Card>
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <T display bold size={19} color={colors.textPrimary}>
+            <TeamLogo team={selectedTeam} />
+            <T style={{ flex: 1 }} display bold size={19} color={colors.textPrimary}>
               {selectedTeam.TEAM_NAME} Roster
             </T>
             <T display bold tabular size={13} color={colors.accent}>
@@ -376,6 +378,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
                     opacity: pressed ? 0.82 : 1,
                   })}
                 >
+                  <Headshot player={p} />
                   <View style={{ flex: 1 }}>
                     <T
                       display
@@ -469,12 +472,18 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
 
                   <View style={{ ...row, justifyContent: "space-between" }}>
                     <View style={{ flex: 1 }}>
-                      <T display bold size={16} color={colors.textPrimary}>
-                        {g.away.name} ({g.away.wins}–{g.away.losses})
-                      </T>
-                      <T display bold size={16} color={colors.textPrimary}>
-                        at {g.home.name} ({g.home.wins}–{g.home.losses})
-                      </T>
+                      <View style={{ ...row, flexWrap: "nowrap" }}>
+                        <TeamLogo team={g.away} size={24} />
+                        <T style={{ flex: 1 }} display bold size={16} color={colors.textPrimary}>
+                          {g.away.name} ({g.away.wins}–{g.away.losses})
+                        </T>
+                      </View>
+                      <View style={{ ...row, flexWrap: "nowrap" }}>
+                        <TeamLogo team={g.home} size={24} />
+                        <T style={{ flex: 1 }} display bold size={16} color={colors.textPrimary}>
+                          at {g.home.name} ({g.home.wins}–{g.home.losses})
+                        </T>
+                      </View>
                     </View>
                     {hasScore && (
                       <T display bold tabular size={18} color={colors.accent}>
@@ -548,22 +557,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
                     opacity: pressed ? 0.82 : 1,
                   })}
                 >
-                  <View
-                    style={{
-                      minWidth: 44,
-                      backgroundColor: colors.surface,
-                      borderRadius: radii.stripCell,
-                      borderWidth: 1,
-                      borderColor: colors.borderSubtle,
-                      alignItems: "center",
-                      paddingVertical: 5,
-                      paddingHorizontal: 6,
-                    }}
-                  >
-                    <T display bold size={14} color={colors.accent}>
-                      {t.TEAM_ABBREVIATION}
-                    </T>
-                  </View>
+                  <TeamLogo team={t} size={40} />
                   <View style={{ flex: 1 }}>
                     <T display bold size={16} color={colors.textPrimary}>
                       {t.TEAM_NAME}

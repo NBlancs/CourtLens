@@ -6,22 +6,47 @@ if (projectId && !cert)
 module.exports = {
   name: "CourtLens",
   slug: "courtlens",
-  version: "1.2.1",
+  version: "1.3.0",
   orientation: "portrait",
   userInterfaceStyle: "dark",
   backgroundColor: colors.canvas,
+  primaryColor: colors.accent,
   icon: "./assets/courtlens-icon.png",
+  splash: {
+    image: "./assets/courtlens-mark.png",
+    resizeMode: "contain",
+    backgroundColor: colors.canvas,
+  },
+  web: {
+    favicon: "./assets/courtlens-icon.png",
+  },
+  androidStatusBar: {
+    backgroundColor: colors.canvas,
+    barStyle: "light-content",
+  },
+  androidNavigationBar: {
+    backgroundColor: colors.canvas,
+    barStyle: "light-content",
+  },
   plugins: [
-    ["expo-splash-screen", {
-      image: "./assets/courtlens-mark.png",
-      imageWidth: 144,
-      resizeMode: "contain",
-      backgroundColor: colors.canvas,
-    }],
+    [
+      "expo-splash-screen",
+      {
+        image: "./assets/courtlens-mark.png",
+        imageWidth: 144,
+        resizeMode: "contain",
+        backgroundColor: colors.canvas,
+        dark: {
+          image: "./assets/courtlens-mark.png",
+          backgroundColor: colors.canvas,
+        },
+      },
+    ],
+    "./plugins/withInAppUpdater",
   ],
   android: {
     package: "com.courtlens.mobile",
-    versionCode: 4,
+    versionCode: 5,
     adaptiveIcon: {
       foregroundImage: "./assets/courtlens-adaptive.png",
       monochromeImage: "./assets/courtlens-adaptive.png",

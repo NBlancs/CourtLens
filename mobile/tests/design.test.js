@@ -74,7 +74,7 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
     'barStyle="dark-content"',
   ];
 
-  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js"]) {
     const src = read(rel);
     for (const token of forbidden) {
       assert.ok(
@@ -98,13 +98,22 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
 
   const configSrc = read("app.config.js");
   assert.match(configSrc, /userInterfaceStyle:\s*"dark"/);
-  assert.equal(require("../app.config").backgroundColor, "#0A0C09");
-  assert.match(configSrc, /version:\s*"1\.2\.1"/);
-  assert.equal(require("../app.config").android.versionCode, 4);
+  const cfg = require("../app.config");
+  assert.equal(cfg.backgroundColor, "#0A0C09");
+  assert.equal(cfg.primaryColor, "#8CB31D");
+  assert.equal(cfg.splash.image, "./assets/courtlens-mark.png");
+  assert.equal(cfg.splash.backgroundColor, "#0A0C09");
+  assert.equal(cfg.web.favicon, "./assets/courtlens-icon.png");
+  assert.ok(cfg.plugins.includes("./plugins/withInAppUpdater"), "app.config.js must register ./plugins/withInAppUpdater");
+  const splashPlugin = cfg.plugins.find((p) => Array.isArray(p) && p[0] === "expo-splash-screen")[1];
+  assert.equal(splashPlugin.dark.image, "./assets/courtlens-mark.png");
+  assert.equal(splashPlugin.dark.backgroundColor, "#0A0C09");
+  assert.match(configSrc, /version:\s*"1\.3\.0"/);
+  assert.equal(cfg.android.versionCode, 5);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "1.2.1");
+  assert.equal(pkg.version, "1.3.0");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "1.2.1");
+  assert.equal(APP_VERSION, "1.3.0");
   assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
   assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });
@@ -155,13 +164,29 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
     assert.ok(!src.includes("Access token"), `${rel} must not prompt for Access token`);
   }
 
-  for (const rel of ["src/ui.js", "App.js", "src/Stats.js", "src/Chat.js", "src/Game.js", "src/PlayerProfile.js", "src/MatchupView.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Stats.js", "src/Chat.js", "src/Game.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js"]) {
     assert.match(read(rel), /lucide-react-native/, `${rel} should use lucide-react-native icons`);
   }
   const appSrc = read("App.js");
-  assert.match(appSrc, /checkGitHubRelease/);
-  assert.match(appSrc, /Download APK/);
+  assert.match(appSrc, /appUpdater/);
+  assert.match(appSrc, /<UpdateSheet\b/);
+  assert.match(appSrc, /courtlens-icon\.png/);
   assert.match(appSrc, /Backend Server/);
+
+  const sheetSrc = read("src/UpdateSheet.js");
+  assert.match(sheetSrc, /courtlens-mark\.png/);
+  assert.match(sheetSrc, /ReleaseNotes/);
+
+  const withUpdater = require("../plugins/withInAppUpdater");
+  assert.equal(typeof withUpdater, "function");
+  for (const kt of [
+    "plugins/android/CourtLensApkStore.kt",
+    "plugins/android/CourtLensApkInstallReceiver.kt",
+    "plugins/android/CourtLensUpdaterModule.kt",
+    "plugins/android/CourtLensUpdaterPackage.kt",
+  ]) {
+    assert.ok(fs.existsSync(path.join(mobileDir, kt)), `Missing native updater file: ${kt}`);
+  }
 });
 
 test("CourtLens uses its logo in the header and holds splash until fonts settle", () => {

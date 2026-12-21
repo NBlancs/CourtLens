@@ -21,7 +21,7 @@ This document is the single source of truth for **CourtLens**'s visual identity,
 | `canvas` | **Obsidian Court** | `#0A0C09` | `rgb(10, 12, 9)` | Primary app background, `SafeAreaView` fill, deep recesses |
 | `surface` | **Charcoal Slate** | `#1B1F1A` | `rgb(27, 31, 26)` | Elevated cards, form containers, bottom nav dock, modal sheets |
 | `accentMuted` | **Court Olive** | `#2D3F0E` | `rgb(45, 63, 14)` | Active pill fills, Ranked (80+) badge backgrounds, selected chip fills, hero card subtle tint |
-| `accent` | **CourtLens Volt** | `#8CB31D` | `rgb(140, 179, 29)` | Primary CTAs (`+ Add prop`, `Save to my slate`, `Load NBA stats`), active toggles, active nav indicator, score highlights, focus borders, logo bars |
+| `accent` | **CourtLens Volt** | `#8CB31D` | `rgb(140, 179, 29)` | Primary CTAs (`+ Add prop`, `Save to my slate`, `Load NBA stats`), active toggles, active nav indicator, score highlights, focus borders, basketball C logo |
 
 ### Derived Neutrals (Green-Black Undertone)
 
@@ -95,8 +95,15 @@ This document is the single source of truth for **CourtLens**'s visual identity,
 
 ## 5. Component Specifications
 
+### App Icon and Splash Screen
+
+Use the Volt basketball C from `mobile/assets/courtlens-logo.svg`. Run `npm run brand` in `mobile/` to regenerate all PNGs from the SVG.
+
+- **App icon** uses an opaque Obsidian Court background. The Android adaptive foreground keeps the entire mark inside the mask-safe circle.
+- **Splash screen** centers the transparent mark at 144 pt on Obsidian Court while the Barlow fonts load.
+
 ### Top Header Bar
-- **Brand Mark**: 3 ascending vertical bars (`8px`, `14px`, `19px` height, `4px` width, `3px` radius) in `#8CB31D` inside a `#1B1F1A` / `#2D3F0E` rounded container (`borderRadius: 11`, `1px` `borderAccent`).
+- **Brand Mark** uses the transparent basketball C at 28 × 28 inside a Charcoal Slate tile with 4 px padding, 11 px corner radius and a 1 px `borderAccent` outline.
 - **Wordmark**: `COURTLENS` in Barlow Condensed ExtraBold (`24px`, `#F4F7F0`).
 - **Primary Action**: Right-aligned pill button (`+ Add prop`) in `#8CB31D` with `#0A0C09` Barlow Condensed Bold text (`borderRadius: 999`).
 

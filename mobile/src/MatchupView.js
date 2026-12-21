@@ -1,3 +1,4 @@
+import { Headshot, TeamLogo } from "./Media";
 import React, { useState } from "react";
 import { View, Pressable } from "react-native";
 import {
@@ -91,9 +92,13 @@ export default function MatchupView({
           />
         </View>
 
-        <T display weight="800" size={24} color={colors.textPrimary}>
-          {awayCode} @ {homeCode}
-        </T>
+        <View style={row}>
+          <TeamLogo team={awayTeam} />
+          <T display weight="800" size={24} color={colors.textPrimary}>
+            {awayCode} @ {homeCode}
+          </T>
+          <TeamLogo team={homeTeam} />
+        </View>
         <T size={13} tabular color={colors.textSecondary}>
           {awayTeam?.TEAM_NAME || game?.away?.name} ({awayTeam?.W ?? game?.away?.wins ?? 0}–
           {awayTeam?.L ?? game?.away?.losses ?? 0}) at{" "}
@@ -352,6 +357,7 @@ export default function MatchupView({
                     opacity: pressed ? 0.82 : 1,
                   })}
                 >
+                  <Headshot player={p} />
                   <View style={{ flex: 1 }}>
                     <T
                       display

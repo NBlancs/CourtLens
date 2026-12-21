@@ -1,6 +1,7 @@
+import { Headshot, TeamLogo } from "./Media";
 import React, { useState } from "react";
 import { View } from "react-native";
-import { ArrowUpRight, Sparkles, User } from "lucide-react-native";
+import { ArrowUpRight, Sparkles } from "lucide-react-native";
 import {
   T,
   Card,
@@ -106,9 +107,10 @@ export default function PlayerProfile({
           flexWrap: "nowrap",
         }}
       >
+        <Headshot player={player} size={56} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <User size={12} color={colors.accent} strokeWidth={2.2} />
+            <TeamLogo team={teamLabel} size={18} />
             <T
               display
               bold
