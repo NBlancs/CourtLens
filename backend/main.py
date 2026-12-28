@@ -77,6 +77,21 @@ def valid_body(action, body):
         if body.get('context') is not None and len(json.dumps(body['context'])) > 24000:
             return False
         return set(body.keys()) <= {'message', 'history', 'context', 'search'}
+    if action == 'parlay':
+        if not set(body.keys()) <= {'games', 'bans', 'refresh'}:
+            return False
+        games = body.get('games')
+        if not isinstance(games, list) or not 1 <= len(games) <= 8:
+            return False
+        if not all(isinstance(g, dict) for g in games) or len(json.dumps(games)) > 24000:
+            return False
+        bans = body.get('bans')
+        if bans is not None:
+            if not isinstance(bans, list) or len(bans) > 50 or not all(isinstance(b, str) and len(b) <= 80 for b in bans):
+                return False
+        if body.get('refresh') is not None and not isinstance(body.get('refresh'), bool):
+            return False
+        return True
     if action == 'matchup':
         if len(body) > 5 or not set(body.keys()) <= {'home_id', 'away_id', 'season', 'tip', 'refresh'}:
             return False
@@ -97,7 +112,7 @@ def valid_body(action, body):
 
 
 @app.post('/{action}')
-def execute(action: Literal['stats','report','forecast','teams','roster','player','schedule','matchup','chat'], body: dict,
+def execute(action: Literal['stats','report','forecast','teams','roster','player','schedule','matchup','chat','parlay'], body: dict,
             authorization: str = Header(default='')):
     is_public = action in PUBLIC_ACTIONS
     if (not is_public or (action == 'matchup' and body.get('tip'))) and require_access_token():
@@ -106,13 +121,13 @@ def execute(action: Literal['stats','report','forecast','teams','roster','player
             return error(503, 'Access token is not configured')
         if not secrets.compare_digest(authorization.encode(), ('Bearer '+token).encode()):
             return error(401, 'Check the access token')
-    needs_deepseek = action in ('report', 'forecast', 'chat')
-    if (not is_public and action != 'chat' and not os.getenv('DATABASE_URL')) or (needs_deepseek and not os.getenv('DEEPSEEK_API_KEY')):
+    needs_deepseek = action in ('report', 'forecast', 'chat', 'parlay')
+    if (not is_public and action not in ('chat', 'parlay') and not os.getenv('DATABASE_URL')) or (needs_deepseek and not os.getenv('DEEPSEEK_API_KEY')):
         return error(503, 'Backend configuration incomplete')
     if not valid_body(action, body):
         return error(400, 'Invalid request fields')
     try:
-        stateless = is_public or action == 'chat'
+        stateless = is_public or action in ('chat', 'parlay')
         if rate_limit_enabled() and os.getenv('DATABASE_URL'):
             if stateless:
                 try:

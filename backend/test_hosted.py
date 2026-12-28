@@ -191,6 +191,7 @@ class Hosted(unittest.TestCase):
                 {'type': 'text', 'text': 'Check official lineups.', 'citations': [{'url': 'https://www.nba.com/news/injury'}]},
             ],
         })
+        now = datetime(2026, 12, 28, 16, 0, tzinfo=timezone.utc)
         res = app.chat(
             'Any Celtics injuries?',
             history=[
@@ -200,16 +201,29 @@ class Hosted(unittest.TestCase):
             ],
             context={'player': 'Jayson Tatum'},
             search=True,
+            now=now,
         )
         req = send.call_args.args[0]
         self.assertEqual(req.full_url, 'https://api.deepseek.com/anthropic/v1/messages')
         payload = json.loads(req.data)
         self.assertIn('system', payload)
+        self.assertIn('2026-12-28 16:00 UTC', payload['system'])
+        self.assertIn('December 28, 2026', payload['system'])
+        self.assertIn('2026-27', payload['system'])
+        self.assertIn('24 to 72 hours', payload['system'])
         self.assertEqual(payload['tools'][0]['type'], 'deepseek_web_search')
         self.assertEqual([m['role'] for m in payload['messages']], ['user', 'assistant', 'user'])
         self.assertEqual(res['reply'], 'Check official lineups.')
         self.assertEqual(res['citations'], ['https://www.nba.com/news/injury'])
         self.assertTrue(res['searched'])
+        self.assertEqual(res['season'], '2026-27')
+        self.assertIn('December 28, 2026', res['nbaDate'])
+        self.assertTrue(res['asOf'].startswith('2026-12-28T16:00:00'))
+
+        app.chat('Status?', search=False, now=now)
+        off_payload = json.loads(send.call_args.args[0].data)
+        self.assertIn('Web search is OFF', off_payload['system'])
+        self.assertIn('December 28, 2026', off_payload['system'])
         with self.assertRaises(ValueError):
             app.chat('   ')
 
@@ -241,6 +255,11 @@ class Hosted(unittest.TestCase):
             r = self.client.post('/chat', json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'context': {'note': 'x' * 5000}, 'search': False})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()['reply'], 'Answer')
+        with patch('app.suggest_parlay', return_value={'summary': '2-leg lean', 'legs': [], 'citations': [], 'cached': False}):
+            r = self.client.post('/parlay', json={'games': [{'away': 'CLE', 'home': 'BOS', 'tip': '2026-12-29T01:00:00Z'}], 'bans': ['Player X'], 'refresh': False})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()['summary'], '2-leg lean')
+        self.assertEqual(self.client.post('/parlay', json={'games': 'bad'}).status_code, 400)
         with patch.dict(os.environ, REQUIRE_ACCESS_TOKEN='true'):
             self.assertEqual(self.client.post('/chat', json={'message': 'Hi'}).status_code, 401)
             self.assertEqual(self.client.post('/stats', json={}).status_code, 401)
@@ -650,3 +669,52 @@ class Hosted(unittest.TestCase):
             chat_fn.assert_called_once()
         self.assertEqual(self.client.post('/chat', json={'message': '   '}).status_code, 400)
         self.assertEqual(self.client.post('/chat', json={'message': 'y' * 4001}).status_code, 400)
+
+    @patch('urllib.request.urlopen')
+    def test_parlay_suggestion_enforces_bans_distinct_games_and_caches(self, send):
+        app._PARLAY_CACHE.clear()
+        payload_doc = {
+            'summary': 'Fresh 2-leg lean across distinct games.',
+            'legs': [
+                {'player': 'Banned Star', 'team': 'CLE', 'opponent': 'BOS', 'market': 'PTS', 'side': 'Over', 'line': 22.5, 'confidence': 'Strong Lean', 'reason': 'High usage', 'availability': 'Available'},
+                {'player': 'Injured Wing', 'team': 'PHX', 'opponent': 'GSW', 'market': 'REB', 'side': 'Over', 'line': 6.5, 'confidence': 'Moderate Lean', 'reason': 'Minutes up', 'availability': 'Out'},
+                {'player': 'Jayson Tatum', 'team': 'BOS', 'opponent': 'CLE', 'market': 'PTS', 'side': 'Over', 'line': 26.5, 'confidence': 'Strong Lean', 'reason': 'Strong recent volume', 'availability': 'Available'},
+                {'player': 'Same Game Guard', 'team': 'CLE', 'opponent': 'BOS', 'market': 'AST', 'side': 'Over', 'line': 6.5, 'confidence': 'Moderate Lean', 'reason': 'Duplicate game', 'availability': 'Available'},
+                {'player': 'Stephen Curry', 'team': 'GSW', 'opponent': 'PHX', 'market': 'AST', 'side': 'Over', 'line': 5.5, 'confidence': 'Moderate Lean', 'reason': 'Lead creator tonight', 'availability': 'Probable'},
+            ],
+        }
+        send.return_value.__enter__.return_value.read.return_value = json.dumps({
+            'stop_reason': 'end_turn',
+            'content': [
+                {'type': 'web_search_tool_result', 'content': [{'url': 'https://www.nba.com/news/tonight'}]},
+                {'type': 'text', 'text': '```json\n' + json.dumps(payload_doc) + '\n```', 'citations': [{'url': 'https://www.nba.com/news/tonight'}]},
+            ],
+        })
+        now = datetime(2026, 12, 28, 16, 0, tzinfo=timezone.utc)
+        games = [
+            {'gameId': '1', 'away': 'CLE', 'home': 'BOS', 'tip': '2026-12-29T01:00:00Z'},
+            {'gameId': '2', 'away': 'GSW', 'home': 'PHX', 'tip': '2026-12-29T02:00:00Z'},
+        ]
+        first = app.suggest_parlay(games, bans=['Banned Star'], now=now)
+        req_body = json.loads(send.call_args.args[0].data)
+        self.assertEqual(req_body['tools'][0]['type'], 'deepseek_web_search')
+        self.assertIn('December 28, 2026', req_body['system'])
+        self.assertIn('2026-27', req_body['system'])
+        self.assertEqual([leg['player'] for leg in first['legs']], ['Jayson Tatum', 'Stephen Curry'])
+        self.assertFalse(first['cached'])
+        self.assertEqual(first['citations'], ['https://www.nba.com/news/tonight'])
+        self.assertEqual(first['season'], '2026-27')
+        self.assertIn('December 28, 2026', first['nbaDate'])
+
+        second = app.suggest_parlay(games, bans=['Banned Star'], now=now)
+        self.assertEqual(send.call_count, 1)
+        self.assertTrue(second['cached'])
+
+        more_games = games + [{'gameId': '3', 'away': 'MIN', 'home': 'DEN', 'tip': '2026-12-29T03:30:00Z'}]
+        third = app.suggest_parlay(more_games, bans=['Banned Star'], now=now)
+        self.assertEqual(send.call_count, 2)
+        self.assertFalse(third['cached'])
+
+        fourth = app.suggest_parlay(games, bans=['Banned Star'], now=now, refresh=True)
+        self.assertEqual(send.call_count, 3)
+        self.assertFalse(fourth['cached'])

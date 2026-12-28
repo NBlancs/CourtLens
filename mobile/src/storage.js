@@ -41,3 +41,20 @@ export const saveBoardCache = (cache) => {
     );
   } catch {}
 };
+
+export const readParlayCache = () => {
+  try {
+    const f = new File(Paths.document, "courtlens-parlay-cache.json");
+    return f.exists ? JSON.parse(f.textSync() || "{}") : {};
+  } catch {
+    return {};
+  }
+};
+
+export const saveParlayCache = (cache) => {
+  try {
+    new File(Paths.document, "courtlens-parlay-cache.json").write(
+      JSON.stringify(cache || {}),
+    );
+  } catch {}
+};

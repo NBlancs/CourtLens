@@ -30,6 +30,7 @@ import {
   fonts,
 } from "./ui";
 import { apiBase } from "./api";
+import { formatChatTime } from "./presentation";
 import Markdown from "./Markdown";
 import { Headshot, TeamLogo } from "./Media";
 
@@ -130,6 +131,8 @@ export default function Chat({ apiUrl, context, onClearContext }) {
           citations: data.citations || [],
           searched: !!data.searched,
           received: data.received,
+          asOf: data.asOf || data.received,
+          nbaDate: data.nbaDate,
         },
       ]);
     } catch {
@@ -146,14 +149,24 @@ export default function Chat({ apiUrl, context, onClearContext }) {
 
   const contextTeams = extractMatchupTeams(context);
   const contextPlayer = context?.data?.player;
+  const todayLabel = new Date().toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 
   return (
     <View style={{ flex: 1, paddingHorizontal: spacing.lg, gap: spacing.sm }}>
       <View style={{ gap: 8 }}>
         <View style={{ ...row, justifyContent: "space-between" }}>
-          <T display uppercase size={17}>
-            DeepSeek · {hosted ? "Hosted" : "Local"}
-          </T>
+          <View>
+            <T display uppercase size={17}>
+              DeepSeek · {hosted ? "Hosted" : "Local"}
+            </T>
+            <T size={11} color={colors.textSecondary}>
+              {todayLabel}
+            </T>
+          </View>
           <View style={{ flexDirection: "row", gap: 6 }}>
             <Button
               pill
@@ -307,13 +320,22 @@ export default function Chat({ apiUrl, context, onClearContext }) {
                     DeepSeek
                   </T>
                 </View>
-                {m.searched && (
-                  <Badge
-                    label="Web Search"
-                    tone="hit"
-                    style={{ paddingVertical: 3 }}
-                  />
-                )}
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
+                  {!!formatChatTime(m.received || m.asOf) && (
+                    <T size={11} tabular color={colors.textSecondary}>
+                      {formatChatTime(m.received || m.asOf)}
+                    </T>
+                  )}
+                  {m.searched && (
+                    <Badge
+                      label="Web Search"
+                      tone="hit"
+                      style={{ paddingVertical: 3 }}
+                    />
+                  )}
+                </View>
               </View>
 
               <Markdown content={m.content} />
@@ -468,8 +490,9 @@ export default function Chat({ apiUrl, context, onClearContext }) {
           </Button>
         </View>
         <T size={11} color={colors.textSecondary}>
-          Experimental AI assistant. Verify official lineups and odds before
-          tip.
+          {webSearch
+            ? "Experimental AI assistant. Verify official lineups and odds before tip."
+            : "Web search is OFF — turn Web ON for today's live NBA news."}
         </T>
       </View>
     </View>

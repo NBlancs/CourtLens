@@ -38,7 +38,10 @@ def handle(action, body, now, sessions=sessions):
         return app.matchup_preview(body['home_id'], body['away_id'], season, body.get('tip'), now)
     if action == 'chat':
         return app.chat(body.get('message', ''), history=body.get('history'),
-                        context=body.get('context'), search=bool(body.get('search')))
+                        context=body.get('context'), search=bool(body.get('search')), now=now)
+    if action == 'parlay':
+        return app.suggest_parlay(body.get('games') or [], bans=body.get('bans') or [],
+                                  now=now, refresh=bool(body.get('refresh')))
     if action == 'stats':
         home, away, season, tip = (body[k] for k in ('home','away','season','tip'))
         start = app.validate(home, away, season, tip, now)

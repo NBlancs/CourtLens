@@ -521,6 +521,7 @@ export default function App() {
                   <Board
                     onDepth={navigateDetail}
                     apiUrl={apiUrl}
+                    bans={bans}
                     onPrefillProp={(prefill) => {
                       edit({ ...empty, ...prefill, verified: false });
                     }}

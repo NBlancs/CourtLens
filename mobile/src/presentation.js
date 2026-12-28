@@ -181,6 +181,70 @@ function gameDraftPrefill(inputs = {}) {
     verified: false,
   };
 }
+function parlaySlateKey(games, bans = []) {
+  const gameIds = (games || [])
+    .map((g) => boardCacheKey(g))
+    .sort()
+    .join("|");
+  const banIds = (bans || [])
+    .map((b) => key(b))
+    .filter(Boolean)
+    .sort()
+    .join("|");
+  return `${gameIds}#${banIds}`;
+}
+function buildParlayGamesPayload(games, forecasts = {}) {
+  const compactPlayer = (p) => ({
+    name: p.PLAYER_NAME,
+    pos: p.POSITION || "",
+    min: p.MIN,
+    pts: p.PTS,
+    reb: p.REB,
+    ast: p.AST,
+    availability: p.availability || "Unknown",
+    ...(p.lineupRole ? { lineupRole: p.lineupRole } : {}),
+    ...(p.minuteLimit ? { minuteLimit: p.minuteLimit } : {}),
+  });
+  return (games || []).slice(0, 8).map((g) => {
+    const k =
+      g?.gameId ||
+      `${g?.away?.tricode || "AWAY"}@${g?.home?.tricode || "HOME"}`;
+    const data = forecasts?.[k]?.data;
+    return {
+      gameId: g.gameId || k,
+      away: g.away?.tricode || "",
+      home: g.home?.tricode || "",
+      tip: g.tipUtc || "",
+      status: g.status || "",
+      ...(data?.prediction?.predictedWinner?.tricode
+        ? { predictedWinner: data.prediction.predictedWinner.tricode }
+        : {}),
+      awayPlayers: (data?.away?.players || [])
+        .filter((p) => p && p.availability !== "Out")
+        .slice(0, 6)
+        .map(compactPlayer),
+      homePlayers: (data?.home?.players || [])
+        .filter((p) => p && p.availability !== "Out")
+        .slice(0, 6)
+        .map(compactPlayer),
+    };
+  });
+}
+function formatChatTime(iso) {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  try {
+    return new Date(ms).toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
 module.exports = {
   draftErrors,
   recentRows,
@@ -196,4 +260,7 @@ module.exports = {
   projectedLeaders,
   tabDirection,
   gameDraftPrefill,
+  parlaySlateKey,
+  buildParlayGamesPayload,
+  formatChatTime,
 };

@@ -369,3 +369,70 @@ test("every UI file referencing spacing or radii imports or declares it", () => 
     }
   }
 });
+
+test("Chat formats timestamps and warns when web search is off", () => {
+  const { formatChatTime } = require("../src/presentation");
+  assert.equal(formatChatTime(""), "");
+  assert.equal(formatChatTime("not-a-date"), "");
+  assert.ok(formatChatTime("2026-12-28T08:39:26Z").length > 0);
+  const chat = read("src/Chat");
+  assert.match(chat, /formatChatTime/);
+  assert.match(chat, /m\.received/);
+  assert.match(chat, /Web search is OFF/);
+});
+
+test("Board Suggested Parlay helpers, cache keys, and UI contracts", () => {
+  const {
+    parlaySlateKey,
+    buildParlayGamesPayload,
+  } = require("../src/presentation");
+  const g1 = { gameId: "1", tipUtc: "2026-12-29T01:00:00Z", away: { tricode: "CLE" }, home: { tricode: "BOS" }, status: "8:00 PM EST" };
+  const g2 = { gameId: "2", tipUtc: "2026-12-29T02:00:00Z", away: { tricode: "GSW" }, home: { tricode: "PHX" }, status: "9:00 PM EST" };
+  assert.equal(
+    parlaySlateKey([g1, g2], ["Player B", "player a"]),
+    parlaySlateKey([g2, g1], ["PLAYER A", "Player B"]),
+  );
+  assert.notEqual(
+    parlaySlateKey([g1, g2], ["Player A"]),
+    parlaySlateKey([g1], ["Player A"]),
+  );
+  assert.notEqual(
+    parlaySlateKey([g1], ["Player A"]),
+    parlaySlateKey([g1], []),
+  );
+
+  const payload = buildParlayGamesPayload([g1], {
+    "1": {
+      status: "ready",
+      data: {
+        prediction: { predictedWinner: { tricode: "BOS" } },
+        home: {
+          players: [
+            { PLAYER_NAME: "Out Star", PTS: 30, MIN: 36, availability: "Out" },
+            { PLAYER_NAME: "Active Star", PTS: 27, MIN: 35, availability: "Available", lineupRole: "Starter" },
+          ],
+        },
+        away: { players: [{ PLAYER_NAME: "Away Guard", PTS: 22, MIN: 33 }] },
+      },
+    },
+  });
+  assert.equal(payload.length, 1);
+  assert.deepEqual(payload[0].homePlayers.map((p) => p.name), ["Active Star"]);
+  assert.deepEqual(payload[0].awayPlayers.map((p) => p.name), ["Away Guard"]);
+
+  const boardSrc = read("src/Board");
+  for (const token of [
+    '"parlay"',
+    "readParlayCache",
+    "saveParlayCache",
+    "parlaySlateKey",
+    "buildParlayGamesPayload",
+    "Suggested Parlay",
+    "Draft in PickLab",
+    "Sources (",
+    "Linking.openURL",
+  ])
+    assert.ok(boardSrc.includes(token), `Board.js missing ${token}`);
+  assert.doesNotMatch(boardSrc, /Sparkles/);
+  assert.match(read("App"), /<Board[\s\S]*?bans=\{bans\}/);
+});

@@ -28,3 +28,17 @@ export const saveBoardCache = (cache) => {
     localStorage.setItem("courtlens-board-cache", JSON.stringify(cache || {}));
   } catch {}
 };
+
+export const readParlayCache = () => {
+  try {
+    return JSON.parse(localStorage.getItem("courtlens-parlay-cache") || "{}");
+  } catch {
+    return {};
+  }
+};
+
+export const saveParlayCache = (cache) => {
+  try {
+    localStorage.setItem("courtlens-parlay-cache", JSON.stringify(cache || {}));
+  } catch {}
+};

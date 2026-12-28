@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  Layers,
   RefreshCw,
 } from "lucide-react-native";
 import { apiBase } from "./api";
@@ -14,13 +15,21 @@ import {
   availabilityAlerts,
   boardCacheKey,
   boardGames,
+  buildParlayGamesPayload,
   confirmedStarters,
+  formatChatTime,
+  parlaySlateKey,
   projectedLeaders,
   pruneBoardCache,
   strengthAdjustment,
   uncachedBoardGames,
 } from "./presentation";
-import { readBoardCache, saveBoardCache } from "./storage";
+import {
+  readBoardCache,
+  readParlayCache,
+  saveBoardCache,
+  saveParlayCache,
+} from "./storage";
 import {
   Badge,
   Button,
@@ -81,7 +90,13 @@ const ALERT_LABELS = {
   injury: "INJURY",
 };
 
-export default function Board({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
+export default function Board({
+  onDepth,
+  apiUrl,
+  bans = [],
+  onPrefillProp,
+  onAskPlayer,
+}) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
@@ -100,8 +115,15 @@ export default function Board({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
   const [loadingPlayer, setLoadingPlayer] = useState(false);
   const [playerError, setPlayerError] = useState("");
 
+  const [parlay, setParlay] = useState(null);
+  const [parlayBusy, setParlayBusy] = useState(false);
+  const [parlayError, setParlayError] = useState("");
+  const [parlaySourcesOpen, setParlaySourcesOpen] = useState(false);
+
   const cacheRef = useRef(pruneBoardCache(readBoardCache()));
+  const parlayCacheRef = useRef(readParlayCache());
   const requestRef = useRef(0);
+  const parlayRequestRef = useRef(0);
   const playerRequestRef = useRef(0);
   const abortRef = useRef(null);
 
@@ -147,6 +169,50 @@ export default function Board({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
       }
     }
     return next;
+  }
+
+  async function loadParlay(upcomingGames, forecastMap, force = false) {
+    if (!upcomingGames?.length) {
+      setParlay(null);
+      setParlayError("");
+      setParlayBusy(false);
+      return;
+    }
+    const pKey = parlaySlateKey(upcomingGames, bans);
+    const saved = parlayCacheRef.current?.[pKey];
+    if (!force && saved?.data) {
+      setParlay({ ...saved.data, cached: true });
+      setParlayError("");
+      setParlayBusy(false);
+      return;
+    }
+    const pReqId = ++parlayRequestRef.current;
+    setParlayBusy(true);
+    setParlayError("");
+    try {
+      const payload = {
+        games: buildParlayGamesPayload(upcomingGames, forecastMap),
+        bans,
+      };
+      if (force) payload.refresh = true;
+      const data = await post("parlay", payload);
+      if (pReqId !== parlayRequestRef.current) return;
+      const updated = {
+        ...parlayCacheRef.current,
+        [pKey]: { savedAt: new Date().toISOString(), data },
+      };
+      parlayCacheRef.current = updated;
+      saveParlayCache(updated);
+      setParlay(data);
+    } catch (e) {
+      if (pReqId === parlayRequestRef.current) {
+        setParlayError(
+          e.message || "Unable to generate parlay suggestions right now.",
+        );
+      }
+    } finally {
+      if (pReqId === parlayRequestRef.current) setParlayBusy(false);
+    }
   }
 
   async function loadBoard(forceRefresh = false) {
@@ -207,7 +273,12 @@ export default function Board({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
       setForecasts(nextForecasts);
       setLoading(false);
 
-      if (!targets.length) return;
+      if (!targets.length) {
+        void loadParlay(upcoming, nextForecasts, false);
+        return;
+      }
+
+      const latestForecasts = { ...nextForecasts };
 
       // Only query new/uncached upcoming games (unless user explicitly taps Update reports).
       const batchSize = 2;
@@ -242,39 +313,47 @@ export default function Board({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
                 };
                 cacheRef.current = updatedCache;
                 saveBoardCache(updatedCache);
+                latestForecasts[k] = {
+                  status: "ready",
+                  data,
+                  cached: Boolean(data.cached || data.availability?.cached),
+                };
                 setForecasts((prev) => ({
                   ...prev,
-                  [k]: {
-                    status: "ready",
-                    data,
-                    cached: Boolean(data.cached || data.availability?.cached),
-                  },
+                  [k]: latestForecasts[k],
                 }));
               } else {
+                latestForecasts[k] = {
+                  status: "no-forecast",
+                  message: "No projection returned for this game.",
+                };
                 setForecasts((prev) => ({
                   ...prev,
-                  [k]: {
-                    status: "no-forecast",
-                    message: "No projection returned for this game.",
-                  },
+                  [k]: latestForecasts[k],
                 }));
               }
             } catch {
               if (reqId !== requestRef.current) return;
+              if (latestForecasts[k]?.status !== "ready") {
+                latestForecasts[k] = {
+                  status: "no-forecast",
+                  message: "Projection unavailable right now.",
+                };
+              }
               setForecasts((prev) =>
                 prev[k]?.status === "ready"
                   ? prev
                   : {
                       ...prev,
-                      [k]: {
-                        status: "no-forecast",
-                        message: "Projection unavailable right now.",
-                      },
+                      [k]: latestForecasts[k],
                     },
               );
             }
           }),
         );
+      }
+      if (reqId === requestRef.current) {
+        void loadParlay(upcoming, latestForecasts, false);
       }
     } finally {
       if (reqId === requestRef.current) setLoading(false);
@@ -419,6 +498,230 @@ export default function Board({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
           No upcoming games available right now. Check Stats or try Refresh
           later.
         </Callout>
+      )}
+
+      {games.length > 0 && (
+        <Card variant="slip" style={{ gap: spacing.sm }}>
+          <View
+            style={{
+              ...row,
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Layers size={16} color={colors.accent} />
+              <T display bold uppercase size={16} color={colors.textPrimary}>
+                Suggested Parlay
+              </T>
+              {parlay?.cached && (
+                <Badge
+                  label="CACHED"
+                  tone="push"
+                  style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+                />
+              )}
+            </View>
+            <Button
+              icon={RefreshCw}
+              disabled={parlayBusy}
+              onPress={() => loadParlay(games, forecasts, true)}
+            >
+              {parlayBusy ? "Searching…" : "Refresh"}
+            </Button>
+          </View>
+
+          {parlayBusy && !parlay && (
+            <Callout tone="push">
+              Checking latest NBA news and lineups with DeepSeek…
+            </Callout>
+          )}
+          {!!parlayError && <Callout tone="miss">{parlayError}</Callout>}
+
+          {parlay && (
+            <>
+              <T size={12} color={colors.textSecondary}>
+                {[
+                  parlay.nbaDate,
+                  formatChatTime(parlay.asOf),
+                  "DeepSeek Web Search",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </T>
+              {!!parlay.summary && (
+                <T size={13} color={colors.textPrimary}>
+                  {parlay.summary}
+                </T>
+              )}
+              {parlay.legs?.length >= 2 ? (
+                <View style={{ gap: spacing.sm }}>
+                  {parlay.legs.map((leg, idx) => {
+                    const lineText =
+                      leg.side === "At least"
+                        ? `${leg.line}+ ${leg.market}`
+                        : `${leg.side} ${leg.line} ${leg.market}`;
+                    return (
+                      <View
+                        key={`${leg.player}-${leg.market}-${idx}`}
+                        style={{
+                          gap: 6,
+                          padding: spacing.sm,
+                          borderRadius: radii.tile,
+                          backgroundColor: colors.surface,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <Headshot player={leg.player} size={36} />
+                          <TeamLogo team={leg.team} size={18} optional />
+                          <View style={{ flex: 1 }}>
+                            <T display bold uppercase size={15}>
+                              {leg.player}
+                            </T>
+                            <T size={12} color={colors.textSecondary}>
+                              {leg.team} vs {leg.opponent}
+                            </T>
+                          </View>
+                          <T
+                            display
+                            weight="800"
+                            tabular
+                            uppercase
+                            size={15}
+                            color={colors.accent}
+                          >
+                            {lineText}
+                          </T>
+                        </View>
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            gap: 6,
+                          }}
+                        >
+                          <Badge
+                            label={String(
+                              leg.confidence || "Moderate Lean",
+                            ).toUpperCase()}
+                            tone={
+                              leg.confidence === "Strong Lean" ? "hit" : "warn"
+                            }
+                            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+                          />
+                          <Badge
+                            label={String(
+                              leg.availability || "Unknown",
+                            ).toUpperCase()}
+                            tone={
+                              leg.availability === "Available" ? "hit" : "warn"
+                            }
+                            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+                          />
+                        </View>
+                        <T size={12} color={colors.textPrimary}>
+                          {leg.reason}
+                        </T>
+                        {!!leg.caution && (
+                          <T size={11} color={colors.warnText}>
+                            Caution: {leg.caution}
+                          </T>
+                        )}
+                        {onPrefillProp && (
+                          <Button
+                            onPress={() =>
+                              onPrefillProp({
+                                player: leg.player,
+                                team: leg.team,
+                                opponent: leg.opponent,
+                                market: leg.market,
+                                side: leg.side,
+                                line: String(leg.line),
+                                notes: leg.reason,
+                                verified: false,
+                              })
+                            }
+                          >
+                            Draft in PickLab
+                          </Button>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <T size={12} color={colors.textSecondary}>
+                  No verified 2-leg parlay qualified for this slate.
+                </T>
+              )}
+
+              {!!parlay.citations?.length && (
+                <View style={{ gap: 6 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: parlaySourcesOpen }}
+                    onPress={() => setParlaySourcesOpen(!parlaySourcesOpen)}
+                    style={{
+                      minHeight: 44,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <T
+                      display
+                      bold
+                      uppercase
+                      size={11}
+                      letterSpacing={0.7}
+                      color={colors.textSecondary}
+                    >
+                      {`Sources (${parlay.citations.length})`}
+                    </T>
+                    {parlaySourcesOpen ? (
+                      <ChevronUp size={16} color={colors.accent} />
+                    ) : (
+                      <ChevronDown size={16} color={colors.accent} />
+                    )}
+                  </Pressable>
+                  {parlaySourcesOpen &&
+                    parlay.citations.map((url) => (
+                      <Pressable
+                        key={url}
+                        accessibilityRole="link"
+                        onPress={() => Linking.openURL(url).catch(() => {})}
+                        style={{
+                          minHeight: 44,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <ExternalLink size={12} color={colors.accent} />
+                        <T size={12} color={colors.accent} style={{ flex: 1 }}>
+                          {url}
+                        </T>
+                      </Pressable>
+                    ))}
+                </View>
+              )}
+            </>
+          )}
+
+          <T size={11} color={colors.textSecondary}>
+            Experimental AI parlay lean — not win probabilities. Verify live
+            sportsbook lines, official starting lineups, and odds before tip.
+            Bet at your own risk.
+          </T>
+        </Card>
       )}
 
       {games.map((g) => {
