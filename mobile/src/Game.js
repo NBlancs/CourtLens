@@ -1,5 +1,7 @@
 import { Headshot, TeamLogo } from "./Media";
 import { gameOptions } from "./gameOptions";
+import { gameDraftPrefill } from "./presentation";
+import PickLabSlate from "./PickLabSlate";
 import React, { useState, useEffect, useRef } from "react";
 import { View } from "react-native";
 import {
@@ -7,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Plus,
   Search,
   ChartNoAxesColumn,
   Swords,
@@ -28,7 +31,17 @@ import {
 import { apiBase } from "./api";
 import PlayerProfile from "./PlayerProfile";
 
-export default function Game({ onDepth, apiUrl, onAskPlayer }) {
+export default function Game({
+  onDepth,
+  apiUrl,
+  onAskPlayer,
+  onAddProp,
+  pickLabBoard,
+  rows = [],
+  bans = [],
+  onEditProp,
+  onRemoveProp,
+}) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
@@ -264,14 +277,24 @@ export default function Game({ onDepth, apiUrl, onAskPlayer }) {
   return (
     <>
       <Card variant="hero">
-        <View style={row}>
-          <Swords size={18} color={colors.accent} />
-          <T display uppercase weight="800" size={22}>
-            Game forecast
-          </T>
-          <T size={13} color={colors.textSecondary}>
-            {hosted ? "Hosted" : "Local"}
-          </T>
+        <View style={{ ...row, justifyContent: "space-between" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Swords size={18} color={colors.accent} />
+            <T display uppercase weight="800" size={22}>
+              Game forecast
+            </T>
+            <T size={13} color={colors.textSecondary}>
+              {hosted ? "Hosted" : "Local"}
+            </T>
+          </View>
+          {onAddProp && (
+            <Button
+              icon={Plus}
+              onPress={() => onAddProp(gameDraftPrefill(inputs))}
+            >
+              Add prop
+            </Button>
+          )}
         </View>
         <T color={colors.textSecondary}>
           Next 48 hours · Select a game or enter the teams and tip time.
@@ -495,6 +518,14 @@ export default function Game({ onDepth, apiUrl, onAskPlayer }) {
           </Card>
         </>
       )}
+
+      <PickLabSlate
+        b={pickLabBoard}
+        rows={rows}
+        bans={bans}
+        onEdit={onEditProp}
+        onRemove={onRemoveProp}
+      />
 
       {!!busy && <Callout tone="push">Requesting {busy}…</Callout>}
       {!!error && <Callout tone="miss">{error}</Callout>}

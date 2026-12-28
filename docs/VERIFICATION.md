@@ -1,19 +1,16 @@
-# Verification record • CourtLens v2.0.0 • 28 December 2026
+# Verification record • CourtLens v2.1.0 • 28 December 2026
 
-Windows • Node 24.19.0 • Python 3.12.9 • Expo 57.0.12 • React Native 0.86.2 • Android release APK (`com.courtlens.mobile`, `version: 2.0.0`, `versionCode: 9`)
+Windows • Node 24.19.0 • Python 3.12.9 • Expo 57.0.12 • React Native 0.86.2 • Android release APK (`com.courtlens.mobile`, `version: 2.1.0`, `versionCode: 10`)
 
 | Check | Result |
 | --- | --- |
 | `python -m unittest discover -s backend -q` | 47 passed, 0 failed |
-| `npm test` (from `mobile`) | 37 passed, 0 failed (includes visual-fidelity token assertions, 4.5:1 contrast checks across Dark and Light, and `spacing`/`radii` import regression guard) |
+| `npm test` (from `mobile`) | 38 passed, 0 failed (includes `boardGames`, `projectedLeaders`, `tabDirection`, `gameDraftPrefill`, `Board`/`PickLabSlate`/`Game` contract checks, 4.5:1 Dark & Light contrast checks, and `spacing`/`radii` import guard) |
 | `npx expo export --platform android --platform ios --platform web` | Passed (exit code 0; Hermes Android/iOS bundles and static web output generated in `mobile/dist`) |
-| Android release APK (`npx expo prebuild --platform android --clean` + `gradlew.bat assembleRelease`) | Passed; incremental rebuild after `Stats.js` `spacing` import fix succeeded in 2m 25s -> `release/CourtLens-v2.0.0.apk` |
-| Emulator visual QA (`emulator-5570`, live hosted API) | Passed across **Dark** and **Light** modes: Board (Example, expanded `THEO ELLIS` + Evidence, unclipped `NavDock`), Teams & Boston Celtics Roster (color headshots, aligned `PTS/REB/AST`), Jayson Tatum PlayerProfile (integrated dark olive `#2D3F0E` banner with `← BOSTON CELTICS` in both themes, unclipped monochrome `contain` portrait, jersey `0`, tinted `PTS` column, expanded game splits, `SEND L7 TO PICKLAB` / `ASK DEEPSEEK AI`), and `Research a line` EntrySheet (dimmed profile behind sheet, bordered `UNVERIFIED` badge, prefilled oldest-first L7 log). |
-
-## Issues caught and fixed during QA
-- `mobile/src/Stats.js` referenced `spacing.md` without importing `spacing` from `./ui`, causing a runtime `ReferenceError` when opening a team roster. Added a regression test in `mobile/tests/analyst.test.js` covering all JS UI files referencing `spacing.` or `radii.`, imported `spacing` in `Stats.js`, re-ran all tests/exports, rebuilt `CourtLens-v2.0.0.apk`, and verified live roster + profile navigation on `emulator-5570`.
+| Android release APK (`npx expo prebuild --platform android --clean` + `gradlew.bat assembleRelease`) | Passed in 11m 48s -> `release/CourtLens-v2.1.0.apk` |
+| Emulator visual QA (`emulator-5570`) | Verified **Dark** and **Light** modes for redesigned **Board** (clean header with no `Add prop`, distinct loading/error states, non-probability disclaimer, unclipped 5-tab `NavDock`) and **Game** (relocated secondary `+ Add prop` button opening `EntrySheet` over dimmed Game view, single primary `Load NBA stats` button). Hosted `/schedule` verified independently returning `200 OK` with live upcoming games (`NOP @ TOR`, `CLE @ BOS`, `GSW @ PHX`, `MIN @ DEN`) in 2.6s; emulator virtual Wi-Fi showed `!` (offline) during live Board card capture. |
 
 ## Notes
-- Green outline boxes visible in emulator screenshots (`+ Add prop`, `← BOSTON CELTICS`, `X`) come from Android Accessibility Suite focus highlighting on the emulator, not app styling.
-- Research scores remain experimental and do not represent win probabilities.
-- Original desktop/early-phase verification notes remain in git history (`21 December 2026`).
+- `Board.js` calls `POST /matchup` omitting `tip` so projections stay stats-only with explicit `Availability unknown · Stats-only projection` status and no paid DeepSeek calls on mount.
+- Research scores and projections remain experimental and do not represent win probabilities or guaranteed outcomes.
+- Previous `v2.0.0` verification details remain in git history.

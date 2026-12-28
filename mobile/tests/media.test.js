@@ -45,12 +45,12 @@ test("only current, distinct images are bundled with static Expo references", ()
   }
 });
 test("the roster, matchup, profile, forecast and pick screens use local images", () => {
-  for (const screen of ["Stats", "Game", "MatchupView", "PlayerProfile"]) {
+  for (const screen of ["Board", "Stats", "Game", "MatchupView", "PlayerProfile"]) {
     const src = fs.readFileSync(path.join(__dirname, "../src", screen + ".js"), "utf8");
     assert.match(src, /<Headshot player=/);
     assert.match(src, /<TeamLogo team=/);
   }
-  assert.match(fs.readFileSync(path.join(__dirname, "../App.js"),"utf8"), /<Headshot player=\{p.player\}/);
+  assert.match(fs.readFileSync(path.join(__dirname, "../src/PickLabSlate.js"),"utf8"), /<Headshot player=\{p.player\}/);
   for (const p of data.players) {
     assert.equal(playerKey({PLAYER_ID: p.id}), p.id);
     if (p.nba) assert.equal(playerKey({PLAYER_ID: p.nba}), p.id);

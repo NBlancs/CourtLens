@@ -74,7 +74,7 @@ test("UI source files contain zero legacy light-theme or off-palette tokens", ()
     'barStyle="dark-content"',
   ];
 
-  for (const rel of ["src/ui.js", "App.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js", "src/Markdown.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Board.js", "src/PickLabSlate.js", "src/Game.js", "src/Stats.js", "src/Chat.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js", "src/Markdown.js"]) {
     const src = read(rel);
     for (const token of forbidden) {
       assert.ok(
@@ -96,8 +96,13 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   assert.match(appSrc, /Barlow_500Medium/);
   assert.match(appSrc, /<NavDock\b/);
   assert.match(appSrc, /\["Board",\s*"Stats",\s*"Game",\s*"Chat",\s*"Settings"\]/);
+  assert.match(appSrc, /<Board\b/);
   assert.match(appSrc, /<Stats\b/);
   assert.match(appSrc, /<Chat\b/);
+  assert.match(appSrc, /Animated\.timing/);
+  assert.match(appSrc, /translateX/);
+  assert.match(appSrc, /useNativeDriver/);
+  assert.doesNotMatch(appSrc, /Add prop/);
 
   const configSrc = read("app.config.js");
   assert.match(configSrc, /userInterfaceStyle:\s*"dark"/);
@@ -111,14 +116,14 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   const splashPlugin = cfg.plugins.find((p) => Array.isArray(p) && p[0] === "expo-splash-screen")[1];
   assert.equal(splashPlugin.dark.image, "./assets/courtlens-mark.png");
   assert.equal(splashPlugin.dark.backgroundColor, "#0A0C09");
-  assert.match(configSrc, /version:\s*"2\.0\.0"/);
-  assert.equal(cfg.android.versionCode, 9);
+  assert.match(configSrc, /version:\s*"2\.1\.0"/);
+  assert.equal(cfg.android.versionCode, 10);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "2.0.0");
+  assert.equal(pkg.version, "2.1.0");
   assert.equal(require("../package-lock.json").version, pkg.version);
   assert.equal(cfg.android.package, "com.courtlens.mobile");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "2.0.0");
+  assert.equal(APP_VERSION, "2.1.0");
   assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
   assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });
@@ -159,6 +164,8 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
   const gameSrc = read("src/Game.js");
   assert.match(gameSrc, /player/);
   assert.match(gameSrc, /onAskPlayer/);
+  assert.match(gameSrc, /Add prop/);
+  assert.match(gameSrc, /onAddProp/);
   assert.match(gameSrc, /PlayerProfile/);
   assert.match(gameSrc, /<TeamLogo team=\{inputs\.home\}/);
   assert.match(gameSrc, /<TeamLogo team=\{inputs\.away\}/);
@@ -179,7 +186,7 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
     assert.ok(!src.includes("Access token"), `${rel} must not prompt for Access token`);
   }
 
-  for (const rel of ["src/ui.js", "App.js", "src/Stats.js", "src/Chat.js", "src/Game.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js"]) {
+  for (const rel of ["src/ui.js", "App.js", "src/Board.js", "src/PickLabSlate.js", "src/Stats.js", "src/Chat.js", "src/Game.js", "src/PlayerProfile.js", "src/MatchupView.js", "src/UpdateSheet.js", "src/Media.js"]) {
     assert.match(read(rel), /lucide-react-native/, `${rel} should use lucide-react-native icons`);
   }
   const appSrc = read("App.js");
@@ -191,7 +198,8 @@ test("Stats.js, MatchupView.js, Game.js, and Chat.js remove pairing code, show u
   assert.ok(!appSrc.includes('Platform.OS === "ios" ? "padding" : undefined'), "KeyboardAvoidingView must pad on Android as well as iOS");
   assert.match(appSrc, /Keyboard\.addListener/);
   assert.match(appSrc, /!keyboardVisible && \(\s*<NavDock/);
-  assert.match(appSrc, /<TeamLogo\b/);
+  assert.match(read("src/Board.js"), /<TeamLogo\b/);
+  assert.match(read("src/PickLabSlate.js"), /<TeamLogo\b/);
 
   const agentsSrc = fs.readFileSync(path.resolve(mobileDir, "..", "AGENTS.md"), "utf8");
   assert.match(agentsSrc, /Mobile Keyboard & Input Visibility/);

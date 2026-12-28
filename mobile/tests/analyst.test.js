@@ -15,19 +15,26 @@ test("Arena banner uses a single high contrast pair across both appearances", ()
   assert.match(profile, /onPress=\{onBack\}/);
   assert.match(profile, /useState\("Recent Games"\)/);
   assert.match(read("src/Media"), /grayscale/);
-  for (const file of ["Stats", "Game", "MatchupView"]) {
+  for (const file of ["Board", "Stats", "Game", "MatchupView"]) {
     assert.match(read("src/" + file), /<PlayerProfile[\s\S]*?onBack=/);
     assert.match(read("src/" + file), /<RosterRow/);
   }
 });
 
 test("pick disclosures and the PickLab sheet keep evidence and draft context", () => {
+  const slate = read("src/PickLabSlate");
+  assert.match(slate, /accessibilityState=\{\{ expanded/);
+  assert.match(slate, /p\.season/);
+  assert.match(slate, /p\.notes/);
   const app = read("App");
-  assert.match(app, /accessibilityState=\{\{ expanded/);
-  assert.match(app, /p\.season/);
-  assert.match(app, /p\.notes/);
   assert.match(app, /prefill, verified: false/);
   assert.match(app, /<EntrySheet/);
+  assert.match(app, /<Board\b/);
+  assert.match(app, /Animated\.timing/);
+  assert.match(app, /translateX/);
+  assert.match(app, /useNativeDriver/);
+  assert.match(app, /tabDirection/);
+  assert.doesNotMatch(app, /Add prop/);
   const sheet = read("src/EntrySheet");
   for (const token of [
     'behavior="padding"',
@@ -38,6 +45,78 @@ test("pick disclosures and the PickLab sheet keep evidence and draft context", (
     "Save to my slate",
   ])
     assert.ok(sheet.includes(token), token);
+});
+
+test("Board overview, Game Add prop relocation, and presentation helpers", () => {
+  const {
+    boardGames,
+    projectedLeaders,
+    tabDirection,
+    gameDraftPrefill,
+  } = require("../src/presentation");
+  const games = [
+    { gameId: "3", isUpcoming: false, status: "Final", tipUtc: "2026-12-28T20:00:00Z", away: { tricode: "AAA" }, home: { tricode: "BBB" } },
+    { gameId: "2", isUpcoming: true, status: "7:30 pm ET", tipUtc: "2026-12-29T00:30:00Z", away: { tricode: "NYK" }, home: { tricode: "BOS" } },
+    { gameId: "1", isUpcoming: true, status: "7:00 pm ET", tipUtc: "2026-12-28T23:00:00Z", away: { tricode: "MIA" }, home: { tricode: "PHI" } },
+    { gameId: "1", isUpcoming: true, status: "7:00 pm ET", tipUtc: "2026-12-28T23:00:00Z", away: { tricode: "MIA" }, home: { tricode: "PHI" } },
+  ];
+  assert.deepEqual(boardGames(games, 8).map((g) => g.gameId), ["1", "2"]);
+
+  const players = [
+    { PLAYER_ID: 1, PLAYER_NAME: "Out Star", MIN: 38, PTS: 30, availability: "Out" },
+    { PLAYER_ID: 2, PLAYER_NAME: "Low Min", MIN: 12, PTS: 10 },
+    { PLAYER_ID: 3, PLAYER_NAME: "Top Guard", MIN: 34, PTS: 24 },
+    { PLAYER_ID: 4, PLAYER_NAME: "Same Min High", MIN: 34, PTS: 28 },
+    { PLAYER_ID: 5, PLAYER_NAME: "Wing A", MIN: 28, PTS: 15 },
+    { PLAYER_ID: 6, PLAYER_NAME: "Big B", MIN: 24, PTS: 11 },
+    { PLAYER_ID: 7, PLAYER_NAME: "Bench C", MIN: 18, PTS: 8 },
+  ];
+  assert.deepEqual(
+    projectedLeaders(players, 5).map((p) => p.PLAYER_ID),
+    [4, 3, 5, 6, 7],
+  );
+
+  assert.equal(tabDirection("Board", "Stats"), 1);
+  assert.equal(tabDirection("Stats", "Settings"), 1);
+  assert.equal(tabDirection("Settings", "Board"), -1);
+  assert.equal(tabDirection("Chat", "Game"), -1);
+  assert.equal(tabDirection("Board", "Board"), 0);
+
+  assert.deepEqual(gameDraftPrefill({ home: "bos", away: "nyk" }), {
+    team: "BOS",
+    opponent: "NYK",
+    verified: false,
+  });
+  assert.deepEqual(gameDraftPrefill({ home: "BOS", away: "BOS" }), {
+    team: "BOS",
+    opponent: "",
+    verified: false,
+  });
+  assert.deepEqual(gameDraftPrefill({}), {
+    team: "",
+    opponent: "",
+    verified: false,
+  });
+
+  const boardSrc = read("src/Board");
+  for (const token of [
+    '"schedule"',
+    '"matchup"',
+    "Availability unknown",
+    "no-forecast",
+    "<RosterRow",
+    "<Headshot",
+    "<TeamLogo",
+    "<PlayerProfile",
+    "not win probabilities",
+  ])
+    assert.ok(boardSrc.includes(token), `Board.js missing ${token}`);
+  assert.doesNotMatch(boardSrc, /sample|Add prop/);
+
+  const gameSrc = read("src/Game");
+  assert.match(gameSrc, /Add prop/);
+  assert.match(gameSrc, /gameDraftPrefill\(inputs\)/);
+  assert.match(gameSrc, /<PickLabSlate\b/);
 });
 
 test("draft errors point to the invalid field and prioritize bans", () => {
@@ -120,6 +199,8 @@ test("empty filter, failed request and empty schedule stay distinct", () => {
 
 test("minimum targets, keyboard, forecast, settings and release sheet feedback", () => {
   for (const path of [
+    "src/Board",
+    "src/PickLabSlate",
     "src/Chat",
     "src/Stats",
     "src/Game",

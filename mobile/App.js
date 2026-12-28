@@ -1,9 +1,11 @@
-import { Headshot, TeamLogo } from "./src/Media";
+import { Headshot } from "./src/Media";
 import { EntrySheet } from "./src/EntrySheet";
+import { tabDirection } from "./src/presentation";
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Pressable,
+  Animated,
   AppState,
+  Easing,
   Image,
   Keyboard,
   ScrollView,
@@ -12,17 +14,15 @@ import {
   KeyboardAvoidingView,
   Platform,
   Linking,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
-  ChevronDown,
-  ChevronUp,
   BarChart3,
   Download,
   ExternalLink,
   LayoutDashboard,
   MessageSquare,
-  Plus,
   RefreshCw,
   RotateCcw,
   Server,
@@ -58,7 +58,6 @@ import {
 import { UpdateSheet } from "./src/UpdateSheet";
 import { apiBase } from "./src/api";
 import { board, key, grade, parseLog } from "./src/model";
-import { sample } from "./src/sample";
 import {
   T,
   Button,
@@ -75,9 +74,12 @@ import {
   radii,
   spacing,
 } from "./src/ui";
+import Board from "./src/Board";
 import Game from "./src/Game";
 import Stats from "./src/Stats";
 import Chat from "./src/Chat";
+
+const TABS = ["Board", "Stats", "Game", "Chat", "Settings"];
 
 const logo = require("./assets/courtlens-mark.png");
 const appIcon = require("./assets/courtlens-icon.png");
@@ -101,301 +103,6 @@ const empty = {
   notes: "",
   verified: false,
 };
-const metric = {
-  PTS: "shot attempts",
-  REB: "rebound chances",
-  AST: "potential assists",
-};
-const line = (p) =>
-  p.side === "At least"
-    ? p.line + "+ " + p.market
-    : p.side + " " + p.line + " " + p.market;
-const label = (p) => p.player + " · " + line(p) + " @ " + p.odds.toFixed(2);
-
-function Pick({ p, expanded, toggle }) {
-  const { colors, logStyles } = useTheme();
-  const [details, show] = useState(false);
-  const Chevron = expanded ? ChevronUp : ChevronDown;
-  const scoreColor = p.tier === "Ranked" ? colors.hitText : colors.warnText;
-  return (
-    <Card
-      style={{
-        padding: spacing.sm,
-        gap: spacing.sm,
-        backgroundColor:
-          expanded && p.tier === "Ranked" ? colors.hitBg : colors.surface,
-        borderColor:
-          expanded && p.tier === "Ranked"
-            ? colors.borderAccent
-            : colors.borderSubtle,
-        borderWidth: expanded && p.tier === "Ranked" ? 1.5 : 1,
-      }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        onPress={toggle}
-        style={({ pressed }) => ({
-          flexDirection: "row",
-          alignItems: "center",
-          minHeight: 48,
-          paddingHorizontal: 4,
-          gap: 8,
-          opacity: pressed ? 0.82 : 1,
-        })}
-      >
-        <Headshot player={p.player} size={40} />
-        <View style={{ flex: 1 }}>
-          <View style={{ ...row, gap: 4 }}>
-            <T display uppercase size={18}>
-              {p.player}
-            </T>
-            <T display size={13} color={colors.textSecondary}>
-              {p.team} / {p.opponent}
-            </T>
-          </View>
-          <T display uppercase tabular size={15}>
-            {line(p)} · {p.odds.toFixed(2)}
-          </T>
-        </View>
-        <T display tabular weight="800" size={24} color={scoreColor}>
-          {p.score}/100
-        </T>
-        <Chevron color={colors.textPrimary} size={16} />
-      </Pressable>
-      {expanded && (
-        <View
-          style={{
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            gap: 6,
-            borderRadius: radii.stripCell,
-            backgroundColor: colors.evidenceBg,
-            borderWidth: 1,
-            borderColor: colors.borderSubtle,
-          }}
-        >
-          <View style={{ ...row, justifyContent: "space-between" }}>
-            <T display tabular uppercase size={15}>
-              {p.hits}/7 hits
-            </T>
-            <T size={12} color={colors.textSecondary}>
-              Oldest first · {p.position}
-            </T>
-          </View>
-          <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
-            {p.log.map((v, i) => {
-              const outcome = ["miss", "push", "hit"][p.results[i] + 1];
-              const preset = logStyles[outcome];
-              return (
-                <View
-                  key={i}
-                  style={{ flexGrow: 1, flexBasis: 32, alignItems: "stretch" }}
-                >
-                  <T
-                    display
-                    tabular
-                    size={17}
-                    color={preset.color}
-                    style={{
-                      textAlign: "center",
-                      borderRadius: radii.stripCell,
-                      overflow: "hidden",
-                      paddingVertical: 2,
-                      backgroundColor: preset.backgroundColor,
-                    }}
-                  >
-                    {v}
-                  </T>
-                  <T
-                    display
-                    uppercase
-                    size={11}
-                    color={
-                      outcome === "miss"
-                        ? colors.missText
-                        : colors.textSecondary
-                    }
-                    style={{ textAlign: "center" }}
-                  >
-                    {outcome}
-                  </T>
-                </View>
-              );
-            })}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: details }}
-            onPress={() => show(!details)}
-            style={{ minHeight: 44, justifyContent: "center" }}
-          >
-            <T display tabular size={15}>
-              {p.volume} {metric[p.market]} × {p.rate} ={" "}
-              {(p.volume * p.rate).toFixed(1)} {p.market}
-            </T>
-            <View style={{ ...row, justifyContent: "space-between" }}>
-              <T tabular size={13}>
-                DvP · L7 {p.d7} Season {p.season}
-              </T>
-              <T display color={colors.accent}>
-                {details ? "Hide evidence" : "Evidence"}
-              </T>
-            </View>
-          </Pressable>
-          {details && (
-            <>
-              <T>
-                {p.status} · {p.notes}
-              </T>
-              <T tabular color={colors.textSecondary}>
-                Form {p.form} · Lineup {p.lineup} · Volume {p.opportunity} · DvP{" "}
-                {p.matchup}
-              </T>
-            </>
-          )}
-        </View>
-      )}
-    </Card>
-  );
-}
-
-function Picks({ b, emptySlate }) {
-  const { colors } = useTheme();
-  const [selected, select] = useState(undefined);
-  const picks = [...b.ranked, ...b.prelims];
-  const active =
-    selected === null
-      ? null
-      : (picks.find((p) => label(p) === selected) ?? picks[0]);
-  const render = (p) => (
-    <Pick
-      key={label(p)}
-      p={p}
-      expanded={p === active}
-      toggle={() => select(p === active ? null : label(p))}
-    />
-  );
-  return (
-    <>
-      <T display uppercase size={18}>
-        {b.ranked.length ? "Ranked Picks 80+" : "0 Ranked Picks"}
-      </T>
-      {b.ranked.length === 0 && (
-        <T color={colors.textSecondary}>
-          {emptySlate
-            ? "Your slate is empty. Add a prop or send seven games from Stats."
-            : b.all.some((p) => p.tier === "Hold")
-              ? "Review held entries for missing verification or uncertain availability."
-              : "No verified line reached 80. Review your lines before tip."}
-        </T>
-      )}
-      {b.ranked.map(render)}
-      {!!b.prelims.length && (
-        <T display uppercase size={18} style={{ marginTop: spacing.xs }}>
-          Prelims 70–79
-        </T>
-      )}
-      {b.prelims.map(render)}
-      <View style={{ ...row, justifyContent: "space-between" }}>
-        <T display uppercase size={13} color={colors.textSecondary}>
-          Experimental scores
-        </T>
-        <T size={13} color={colors.textSecondary}>
-          Bet at your own risk.
-        </T>
-      </View>
-    </>
-  );
-}
-
-function SlipBlock({ heading, items, fallback }) {
-  const { colors } = useTheme();
-  return (
-    <View style={{ gap: 6 }}>
-      <T
-        display
-        bold
-        uppercase
-        size={12}
-        letterSpacing={0.8}
-        color={colors.accent}
-      >
-        {heading}
-      </T>
-      <View
-        style={{
-          backgroundColor: colors.surface,
-          borderRadius: radii.tile,
-          borderWidth: 1,
-          borderColor: colors.borderSubtle,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-          gap: 6,
-        }}
-      >
-        {items.length ? (
-          items.map((item, idx) => (
-            <View
-              key={idx}
-              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-            >
-              <Headshot player={item.player} size={24} optional />
-              <TeamLogo team={item.team} size={16} optional />
-              <T
-                size={14}
-                tabular
-                color={colors.textPrimary}
-                style={{ flex: 1 }}
-              >
-                {label(item)}
-              </T>
-            </View>
-          ))
-        ) : (
-          <T size={14} tabular color={colors.textMuted}>
-            {fallback}
-          </T>
-        )}
-      </View>
-    </View>
-  );
-}
-
-function Slip({ b }) {
-  const { colors } = useTheme();
-  return (
-    <Card variant="slip">
-      <T display bold size={20} color={colors.textPrimary}>
-        Betting Slip Recommendation
-      </T>
-      {!!b.alternates.length && (
-        <SlipBlock
-          heading="Lower-risk lines to compare"
-          items={b.alternates}
-          fallback="None"
-        />
-      )}
-      <SlipBlock heading="Singles" items={b.singles} fallback="None" />
-      <SlipBlock
-        heading={
-          "2-leg parlay" +
-          (b.pair.length
-            ? " · " +
-              (b.pair[0].odds * b.pair[1].odds).toFixed(2) +
-              " estimated"
-            : "")
-        }
-        items={b.pair}
-        fallback="No eligible pair"
-      />
-      <T size={12} color={colors.textSecondary}>
-        Compare alternate lines separately. Choose only one line per player.
-        Scores are experimental. Bet at your own risk.
-      </T>
-    </Card>
-  );
-}
 
 function useUpdateState(service = appUpdater) {
   const [state, setState] = useState(() => service.getState());
@@ -579,10 +286,11 @@ export default function App() {
   const [stored] = useState(initial);
   const [mode, setMode] = useState(stored.mode === "Light" ? "Light" : "Dark");
   const { colors } = themes[mode];
-  const [tab, select] = useState("Board"),
-    [demo, preview] = useState(!stored.date);
+  const [tab, select] = useState("Board");
   const [rows, change] = useState(stored.date === today() ? stored.rows : []),
     [bans, ban] = useState(stored.bans || []);
+  const slideX = useRef(new Animated.Value(0)).current;
+  const { width: windowWidth } = useWindowDimensions();
   const [name, type] = useState(""),
     [draft, edit] = useState(null),
     [day, date] = useState(today);
@@ -697,31 +405,45 @@ export default function App() {
   useEffect(() => {
     if (
       !stored.failed &&
-      (!demo || bans.length || stored.date || apiUrl || mode !== stored.mode)
+      (rows.length || bans.length || stored.date || apiUrl || mode !== stored.mode)
     )
       try {
-        save(JSON.stringify({ rows, bans, date: demo ? stored.date : day, apiUrl, mode }));
+        save(JSON.stringify({ rows, bans, date: day, apiUrl, mode }));
         warn(false);
       } catch {
         warn(true);
       }
-  }, [rows, bans, demo, day, apiUrl, mode]);
+  }, [rows, bans, day, apiUrl, mode]);
 
   function go(t) {
+    if (t === tab) {
+      scroll.current?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    const dir = tabDirection(tab, t, TABS);
+    const offset = dir * Math.min(Math.round(windowWidth * 0.25), 110);
+    slideX.stopAnimation();
+    slideX.setValue(offset);
     select(t);
     scroll.current?.scrollTo({ y: 0, animated: false });
+    Animated.timing(slideX, {
+      toValue: 0,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    }).start();
   }
 
-  const b = board(demo ? sample : rows, bans);
+  const b = board(rows, bans);
 
   const [profiles, setProfiles] = useState({});
-  const offsets = useRef({ Stats: [], Game: [] });
+  const offsets = useRef({ Board: [], Stats: [], Game: [] });
   const scrollY = useRef(0);
   function navigateDetail(action) {
     const history = offsets.current[tab];
     let y = 0;
-    if (action === "back") y = history.pop() || 0;
-    else history.push(scrollY.current);
+    if (action === "back") y = history?.pop() || 0;
+    else history?.push(scrollY.current);
     setProfiles((prev) => ({ ...prev, [tab]: action === "profile" }));
     requestAnimationFrame(() =>
       scroll.current?.scrollTo({ y, animated: false }),
@@ -740,8 +462,7 @@ export default function App() {
       x.line === p.line;
     change([...rows.filter((x) => !same(x)), p]);
     edit(null);
-    preview(false);
-    go("Board");
+    go("Game");
   }
 
   return (
@@ -759,6 +480,7 @@ export default function App() {
                 maxWidth: 620,
                 alignSelf: "center",
                 flex: 1,
+                overflow: "hidden",
               }}
             >
               {!profiles[tab] && !(keyboardVisible && tab === "Chat") && (
@@ -787,12 +509,12 @@ export default function App() {
                   >
                     CourtLens
                   </T>
-                  <Button primary icon={Plus} onPress={() => edit(empty)}>
-                    Add prop
-                  </Button>
                 </View>
               )}
 
+              <Animated.View
+                style={{ flex: 1, transform: [{ translateX: slideX }] }}
+              >
               <ScrollView
                 ref={scroll}
                 onScroll={(e) => {
@@ -804,7 +526,7 @@ export default function App() {
                 contentContainerStyle={{
                   padding: spacing.md,
                   paddingTop: spacing.xs,
-                  gap: tab === "Board" ? 6 : spacing.md,
+                  gap: spacing.md,
                   paddingBottom: spacing.xxl,
                 }}
               >
@@ -814,147 +536,24 @@ export default function App() {
                   </Callout>
                 )}
 
-                {tab === "Board" && (
-                  <>
-                    <Choice
-                      variant="segmented"
-                      items={["My slate", "Example"]}
-                      value={demo ? "Example" : "My slate"}
-                      set={(v) => preview(v === "Example")}
-                    />
-
-                    <T
-                      size={12}
-                      color={colors.textSecondary}
-                      style={{ textAlign: "center" }}
-                    >
-                      {demo ? "Fictional data" : day + " · Manual"}
-                    </T>
-                    <Card style={{ gap: 4, paddingVertical: 8 }}>
-                      <T display uppercase size={18}>
-                        Research Scoreboard
-                      </T>
-                      <View style={{ flexDirection: "row" }}>
-                        {[
-                          [b.ranked.length, "Ranked"],
-                          [b.prelims.length, "Prelim"],
-                          [b.all.length, "Reviewed"],
-                        ].map(([n, title], i) => (
-                          <View
-                            key={title}
-                            style={{
-                              flex: 1,
-                              alignItems: "center",
-                              borderLeftWidth: i ? 1 : 0,
-                              borderColor: colors.borderSubtle,
-                            }}
-                          >
-                            <T tabular display weight="800" size={28}>
-                              {n}
-                            </T>
-                            <T
-                              display
-                              uppercase
-                              size={13}
-                              color={colors.textSecondary}
-                            >
-                              {title}
-                            </T>
-                          </View>
-                        ))}
-                      </View>
-                    </Card>
-
-                    {!!b.teammates.length && (
-                      <Callout tone="warn">
-                        Shared minutes and usage risk ·{" "}
-                        {Array.from(
-                          new Set(b.teammates.map((x) => x.player)),
-                        ).join(", ")}
-                        . Review returns before combining plays.
-                      </Callout>
-                    )}
-
-                    <Picks
-                      key={String(demo)}
-                      b={b}
-                      emptySlate={!demo && !rows.length}
-                    />
-                    <Slip b={b} />
-
-                    {!demo && rows.length > 0 && (
-                      <Card>
-                        <T display bold size={18} color={colors.textPrimary}>
-                          Manage slate
-                        </T>
-                        {rows.map((p, i) => (
-                          <View
-                            key={i}
-                            style={{
-                              gap: spacing.sm,
-                              backgroundColor: colors.surfaceElevated,
-                              borderRadius: radii.tile,
-                              borderWidth: 1,
-                              borderColor: colors.borderSubtle,
-                              padding: 12,
-                            }}
-                          >
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                gap: 8,
-                              }}
-                            >
-                              <Headshot player={p.player} size={30} optional />
-                              <TeamLogo team={p.team} size={18} optional />
-                              <T
-                                size={14}
-                                tabular
-                                color={colors.textPrimary}
-                                style={{ flex: 1 }}
-                              >
-                                {label(p)} ·{" "}
-                                <T
-                                  display
-                                  bold
-                                  uppercase
-                                  size={12}
-                                  color={
-                                    bans.some((n) => key(n) === key(p.player))
-                                      ? colors.missText
-                                      : colors.accent
-                                  }
-                                >
-                                  {bans.some((n) => key(n) === key(p.player))
-                                    ? "Banned"
-                                    : grade(p).tier}
-                                </T>
-                              </T>
-                            </View>
-                            <View style={row}>
-                              <Button
-                                onPress={() => {
-                                  edit({ ...p, verified: false });
-                                }}
-                              >
-                                Review / alternate
-                              </Button>
-                              <Button
-                                destructive
-                                onPress={() =>
-                                  change(rows.filter((_, j) => j !== i))
-                                }
-                              >
-                                Remove
-                              </Button>
-                            </View>
-                          </View>
-                        ))}
-                      </Card>
-                    )}
-                  </>
-                )}
+                <View
+                  style={{
+                    display: tab === "Board" ? "flex" : "none",
+                    gap: spacing.cardGap,
+                  }}
+                >
+                  <Board
+                    onDepth={navigateDetail}
+                    apiUrl={apiUrl}
+                    onPrefillProp={(prefill) => {
+                      edit({ ...empty, ...prefill, verified: false });
+                    }}
+                    onAskPlayer={(ctx) => {
+                      setChatContext(ctx);
+                      go("Chat");
+                    }}
+                  />
+                </View>
 
                 <View
                   style={{
@@ -984,6 +583,16 @@ export default function App() {
                   <Game
                     onDepth={navigateDetail}
                     apiUrl={apiUrl}
+                    onAddProp={(prefill) => {
+                      edit({ ...empty, ...prefill, verified: false });
+                    }}
+                    pickLabBoard={b}
+                    rows={rows}
+                    bans={bans}
+                    onEditProp={(p) => edit({ ...p, verified: false })}
+                    onRemoveProp={(idx) =>
+                      change(rows.filter((_, j) => j !== idx))
+                    }
                     onAskPlayer={(ctx) => {
                       setChatContext(ctx);
                       go("Chat");
@@ -1218,6 +827,7 @@ export default function App() {
                   onClearContext={() => setChatContext(null)}
                 />
               </View>
+              </Animated.View>
 
               {!keyboardVisible && (
                 <NavDock

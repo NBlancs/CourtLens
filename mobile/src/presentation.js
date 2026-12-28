@@ -43,4 +43,66 @@ function emptyHint(scope, count, query, loading, error) {
       ? "No upcoming games. Browse teams instead."
       : "No " + noun + " available";
 }
-module.exports = { draftErrors, recentRows, gameLabel, emptyHint };
+function boardGames(games, limit = 8) {
+  const seen = new Set();
+  const out = [];
+  for (const g of games || []) {
+    if (!g || g.isUpcoming === false || /final/i.test(String(g.status || "")))
+      continue;
+    const id =
+      g.gameId || `${g.away?.tricode || ""}@${g.home?.tricode || ""}`;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(g);
+  }
+  return out
+    .sort(
+      (a, b) =>
+        (Date.parse(a.tipUtc || "") || Infinity) -
+        (Date.parse(b.tipUtc || "") || Infinity),
+    )
+    .slice(0, limit);
+}
+function projectedLeaders(players, limit = 5) {
+  return (players || [])
+    .filter((p) => p && p.availability !== "Out")
+    .sort(
+      (a, b) =>
+        (Number(b.MIN) || 0) - (Number(a.MIN) || 0) ||
+        (Number(b.PTS) || 0) - (Number(a.PTS) || 0),
+    )
+    .slice(0, limit);
+}
+function tabDirection(
+  fromTab,
+  toTab,
+  order = ["Board", "Stats", "Game", "Chat", "Settings"],
+) {
+  const from = order.indexOf(fromTab);
+  const to = order.indexOf(toTab);
+  if (from < 0 || to < 0 || from === to) return 0;
+  return to > from ? 1 : -1;
+}
+function gameDraftPrefill(inputs = {}) {
+  const home = String(inputs.home || "")
+    .trim()
+    .toUpperCase();
+  const away = String(inputs.away || "")
+    .trim()
+    .toUpperCase();
+  return {
+    team: home || away,
+    opponent: home && away && home !== away ? away : "",
+    verified: false,
+  };
+}
+module.exports = {
+  draftErrors,
+  recentRows,
+  gameLabel,
+  emptyHint,
+  boardGames,
+  projectedLeaders,
+  tabDirection,
+  gameDraftPrefill,
+};
