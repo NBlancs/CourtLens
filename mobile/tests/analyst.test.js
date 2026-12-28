@@ -30,10 +30,7 @@ test("pick disclosures and the PickLab sheet keep evidence and draft context", (
   assert.match(app, /prefill, verified: false/);
   assert.match(app, /<EntrySheet/);
   assert.match(app, /<Board\b/);
-  assert.match(app, /Animated\.timing/);
-  assert.match(app, /translateX/);
-  assert.match(app, /useNativeDriver/);
-  assert.match(app, /tabDirection/);
+  assert.doesNotMatch(app, /Animated\.timing|translateX|tabDirection/);
   assert.doesNotMatch(app, /Add prop/);
   const sheet = read("src/EntrySheet");
   for (const token of [
@@ -102,6 +99,14 @@ test("Board overview, Game Add prop relocation, and presentation helpers", () =>
   for (const token of [
     '"schedule"',
     '"matchup"',
+    "tip:",
+    "readBoardCache",
+    "saveBoardCache",
+    "uncachedBoardGames",
+    "availabilityAlerts",
+    "confirmedStarters",
+    "strengthAdjustment",
+    "Linking.openURL",
     "Availability unknown",
     "no-forecast",
     "<RosterRow",
@@ -117,6 +122,76 @@ test("Board overview, Game Add prop relocation, and presentation helpers", () =>
   assert.match(gameSrc, /Add prop/);
   assert.match(gameSrc, /gameDraftPrefill\(inputs\)/);
   assert.match(gameSrc, /<PickLabSlate\b/);
+});
+
+test("Board cache helpers and availability intel selectors", () => {
+  const {
+    boardCacheKey,
+    pruneBoardCache,
+    uncachedBoardGames,
+    availabilityAlerts,
+    confirmedStarters,
+    strengthAdjustment,
+    projectedLeaders,
+  } = require("../src/presentation");
+
+  const now = Date.parse("2026-12-28T18:00:00Z");
+  const g1 = { gameId: "101", tipUtc: "2026-12-28T23:00:00Z", away: { tricode: "NYK" }, home: { tricode: "BOS" } };
+  const g2 = { gameId: "102", tipUtc: "2026-12-29T01:00:00Z", away: { tricode: "MIA" }, home: { tricode: "PHI" } };
+  const old = { gameId: "099", tipUtc: "2026-12-28T10:00:00Z", away: { tricode: "LAL" }, home: { tricode: "GSW" } };
+  const k1 = boardCacheKey(g1);
+  const kOld = boardCacheKey(old);
+  const pruned = pruneBoardCache(
+    {
+      [k1]: { status: "ready", tipUtc: g1.tipUtc, data: { ok: true } },
+      [kOld]: { status: "ready", tipUtc: old.tipUtc, data: { ok: false } },
+    },
+    now,
+  );
+  assert.ok(pruned[k1]);
+  assert.equal(pruned[kOld], undefined);
+  assert.deepEqual(
+    uncachedBoardGames([g1, g2], pruned).map((g) => g.gameId),
+    ["102"],
+  );
+
+  const matchup = {
+    home: {
+      team: { TEAM_ABBREVIATION: "BOS" },
+      players: [
+        { PLAYER_ID: 1, PLAYER_NAME: "Star A", MIN: 36, PTS: 30, availability: "Out", availabilityCategory: "rest", availabilityReason: "Load management" },
+        { PLAYER_ID: 2, PLAYER_NAME: "Guard B", MIN: 28, PTS: 16, availability: "Available", lineupRole: "Starter", minuteLimit: "24 min limit" },
+        { PLAYER_ID: 3, PLAYER_NAME: "Bench C", MIN: 31, PTS: 14, availability: "Questionable" },
+      ],
+    },
+    away: { team: { TEAM_ABBREVIATION: "NYK" }, players: [] },
+    prediction: { homeEdgePct: 58, awayEdgePct: 42 },
+    availability: {
+      baselineHomePct: 68,
+      baselineAwayPct: 32,
+      adjustedHomePct: 58,
+      adjustedAwayPct: 42,
+      baselineTop5Pts: { BOS: 60, NYK: 50 },
+      adjustedTop5Pts: { BOS: 30, NYK: 50 },
+      excludedOut: { BOS: ["Star A"], NYK: [] },
+      starters: { BOS: ["Guard B"], NYK: [] },
+      alerts: [
+        { team: "BOS", player: "Star A", status: "Out", category: "rest", reason: "Load management" },
+        { team: "BOS", player: "Guard B", status: "Available", minuteLimit: "24 min limit" },
+      ],
+    },
+  };
+  assert.equal(availabilityAlerts(matchup).length, 2);
+  assert.deepEqual(confirmedStarters(matchup, "BOS"), ["Guard B"]);
+  const adj = strengthAdjustment(matchup, "BOS", "NYK");
+  assert.equal(adj.baselineHomePct, 68);
+  assert.equal(adj.adjustedHomePct, 58);
+  assert.deepEqual(adj.excludedOut.BOS, ["Star A"]);
+  // Confirmed starter ranks above non-starter even with fewer minutes; Out is excluded.
+  assert.deepEqual(
+    projectedLeaders(matchup.home.players, 5).map((p) => p.PLAYER_ID),
+    [2, 3],
+  );
 });
 
 test("draft errors point to the invalid field and prioritize bans", () => {

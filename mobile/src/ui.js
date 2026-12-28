@@ -589,16 +589,64 @@ export function RosterRow({ player, photo, status, onPress, disabled = false }) 
   );
 }
 
-export function PlayerStatus({ status }) {
-  if (!status || status === "Unknown") return null;
+const CATEGORY_LABELS = {
+  rest: "REST",
+  suspension: "SUSPENDED",
+  late_scratch: "LATE SCRATCH",
+};
+
+export function PlayerStatus({
+  status,
+  category,
+  reason,
+  lineupRole,
+  minuteLimit,
+}) {
+  const { colors } = useTheme();
+  const hasStatus = status && status !== "Unknown";
+  const categoryLabel = CATEGORY_LABELS[category];
+  if (!hasStatus && !categoryLabel && !lineupRole && !minuteLimit && !reason)
+    return null;
   const tone =
     status === "Out" ? "miss" : status === "Available" ? "hit" : "warn";
   return (
-    <Badge
-      tone={tone}
-      label={status.toUpperCase()}
-      style={{ alignSelf: "flex-start" }}
-    />
+    <View style={{ gap: 2, marginTop: 2 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4 }}>
+        {hasStatus && (
+          <Badge
+            tone={tone}
+            label={status.toUpperCase()}
+            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+          />
+        )}
+        {!!categoryLabel && (
+          <Badge
+            tone={status === "Out" ? "miss" : "warn"}
+            label={categoryLabel}
+            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+          />
+        )}
+        {!!lineupRole && status !== "Out" && (
+          <Badge
+            tone={lineupRole === "Starter" ? "hit" : "push"}
+            label={lineupRole.toUpperCase()}
+            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+          />
+        )}
+        {!!minuteLimit && (
+          <Badge
+            tone="warn"
+            label={String(minuteLimit).toUpperCase()}
+            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+          />
+        )}
+      </View>
+      {!!reason && (
+        <T size={11} color={colors.textSecondary}>
+          {reason}
+        </T>
+      )}
+    </View>
   );
 }
 

@@ -33,6 +33,8 @@ def handle(action, body, now, sessions=sessions):
         return app.league_schedule()
     if action == 'matchup':
         season = body.get('season') or app.current_season(now)
+        if body.get('refresh'):
+            return app.matchup_preview(body['home_id'], body['away_id'], season, body.get('tip'), now, refresh=True)
         return app.matchup_preview(body['home_id'], body['away_id'], season, body.get('tip'), now)
     if action == 'chat':
         return app.chat(body.get('message', ''), history=body.get('history'),

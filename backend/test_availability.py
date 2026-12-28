@@ -6,6 +6,7 @@ import app
 
 class Availability(unittest.TestCase):
     def setUp(self):
+        app._MATCHUP_CACHE.clear()
         self.now = datetime(2026,12,21,18,tzinfo=timezone.utc)
         self.tip = '2026-12-21T23:00:00Z'
         self.url = 'https://ak-static.cms.nba.com/referee/injury/Injury-Report.pdf'
@@ -72,3 +73,94 @@ class Availability(unittest.TestCase):
         with patch('app.ask',return_value=[None]):
             _,report=app.availability_prediction(self.home,self.away,self.hp,self.ap,self.tip,self.now)
         self.assertIsNone(report)
+
+    def test_enriched_availability_fields_and_adjusted_strength(self):
+        hp = [
+            dict(PLAYER_NAME='Home Star', PTS=31, PLAYER_ID=1, MIN=36),
+            dict(PLAYER_NAME='Home Guard', PTS=18, PLAYER_ID=3, MIN=32),
+        ]
+        ap = [
+            dict(PLAYER_NAME='Away Star', PTS=25, PLAYER_ID=2, MIN=35),
+            dict(PLAYER_NAME='Away Wing', PTS=14, PLAYER_ID=4, MIN=28),
+        ]
+        doc = dict(tip=self.tip, teams=[
+            dict(
+                team='BOS',
+                published='2026-12-21T17:00:00Z',
+                source=self.url,
+                starters=['Home Guard'],
+                players=[
+                    dict(name='Home Star', status='Out', category='rest', reason='Back-to-back load management', lineupRole='Bench'),
+                    dict(name='Home Guard', status='Available', category='injury', reason='Cleared from ankle soreness', lineupRole='Starter', minuteLimit='24 min limit'),
+                ],
+            ),
+            dict(
+                team='NYK',
+                published='2026-12-21T17:00:00Z',
+                source=self.url,
+                starters=['Away Star'],
+                players=[
+                    dict(name='Away Star', status='Questionable', category='late_scratch', reason='Game-time decision', lineupRole='Starter'),
+                    dict(name='Away Wing', status='Out', category='suspension', reason='League suspension'),
+                ],
+            ),
+        ])
+        blocks = [
+            dict(type='web_search_tool_result', content=[dict(url=self.url)]),
+            dict(type='text', text=json.dumps(doc), citations=[dict(url=self.url)]),
+        ]
+        base = app.compute_matchup_prediction(self.home, self.away, hp, ap)
+        with patch('app.ask', return_value=blocks):
+            pred, report = app.availability_prediction(self.home, self.away, hp, ap, self.tip, self.now)
+        self.assertIsNotNone(report)
+        self.assertEqual(hp[0]['availabilityCategory'], 'rest')
+        self.assertEqual(hp[0]['availabilityReason'], 'Back-to-back load management')
+        self.assertEqual(hp[1]['lineupRole'], 'Starter')
+        self.assertEqual(hp[1]['minuteLimit'], '24 min limit')
+        self.assertEqual(ap[1]['availabilityCategory'], 'suspension')
+        self.assertEqual(report['baselineHomePct'], base['homeEdgePct'])
+        self.assertEqual(report['baselineAwayPct'], base['awayEdgePct'])
+        self.assertEqual(report['adjustedHomePct'], pred['homeEdgePct'])
+        self.assertEqual(report['adjustedAwayPct'], pred['awayEdgePct'])
+        self.assertGreater(report['baselineTop5Pts']['BOS'], report['adjustedTop5Pts']['BOS'])
+        self.assertIn('Home Star', report['excludedOut']['BOS'])
+        self.assertIn('Away Wing', report['excludedOut']['NYK'])
+        self.assertEqual(report['starters']['BOS'], ['Home Guard'])
+        self.assertEqual(report['cached'], False)
+        self.assertTrue(any(a['category'] == 'rest' and a['player'] == 'Home Star' for a in report['alerts']))
+
+        # Out player listed in starters must fail closed
+        bad_doc = json.loads(json.dumps(doc))
+        bad_doc['teams'][0]['starters'].append('Home Star')
+        bad_blocks = [
+            dict(type='web_search_tool_result', content=[dict(url=self.url)]),
+            dict(type='text', text=json.dumps(bad_doc), citations=[dict(url=self.url)]),
+        ]
+        with patch('app.ask', return_value=bad_blocks):
+            _, bad_report = app.availability_prediction(self.home, self.away, [dict(p) for p in hp], [dict(p) for p in ap], self.tip, self.now)
+        self.assertIsNone(bad_report)
+
+    def test_matchup_cache_reuses_saved_result_and_only_queries_new_games(self):
+        blocks = [
+            dict(type='web_search_tool_result', content=[dict(url=self.url)]),
+            dict(type='text', text=json.dumps(self.doc), citations=[dict(url=self.url)]),
+        ]
+        with patch('app._prefer_espn', return_value=True), \
+             patch('app.espn.matchup_data', return_value=(self.home, self.away, [dict(self.hp[0])], [dict(self.ap[0])])), \
+             patch('app.ask', return_value=blocks) as ask:
+            first = app.matchup_preview(1, 2, '2026-27', tip=self.tip, now=self.now)
+            second = app.matchup_preview(1, 2, '2026-27', tip=self.tip, now=self.now)
+            self.assertEqual(ask.call_count, 1)
+            self.assertFalse(first['cached'])
+            self.assertTrue(second['cached'])
+            self.assertTrue(second['availability']['cached'])
+            self.assertEqual(first['prediction'], second['prediction'])
+
+            # New upcoming game triggers a fresh lookup
+            app.matchup_preview(1, 3, '2026-27', tip=self.tip, now=self.now)
+            self.assertEqual(ask.call_count, 2)
+
+            # Explicit refresh bypasses cache
+            refreshed = app.matchup_preview(1, 2, '2026-27', tip=self.tip, now=self.now, refresh=True)
+            self.assertEqual(ask.call_count, 3)
+            self.assertFalse(refreshed['cached'])

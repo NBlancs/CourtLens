@@ -59,6 +59,7 @@ class Hosted(unittest.TestCase):
             executed = [call.args[0] for call in db.execute.call_args_list]
             self.assertTrue(any('CREATE TABLE IF NOT EXISTS court_sessions' in sql for sql in executed))
             self.assertTrue(any('CREATE TABLE IF NOT EXISTS court_requests' in sql for sql in executed))
+            self.assertTrue(any('CREATE TABLE IF NOT EXISTS court_matchup_cache' in sql for sql in executed))
             first_count = db.execute.call_count
             store.ensure_schema(db)
             self.assertEqual(db.execute.call_count, first_count)
@@ -229,10 +230,13 @@ class Hosted(unittest.TestCase):
             r = self.client.post('/schedule', json={})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()['season'], '2026-27')
-        with patch('app.matchup_preview', return_value={'season': '2026-27', 'home': {}, 'away': {}, 'prediction': {'predictedWinner': {'tricode': 'BOS'}}}):
+        with patch('app.matchup_preview', return_value={'season': '2026-27', 'home': {}, 'away': {}, 'prediction': {'predictedWinner': {'tricode': 'BOS'}}}) as mp:
             r = self.client.post('/matchup', json={'home_id': 1, 'away_id': 2})
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()['prediction']['predictedWinner']['tricode'], 'BOS')
+            r2 = self.client.post('/matchup', json={'home_id': 1, 'away_id': 2, 'tip': '2026-12-22T00:00:00Z', 'refresh': True})
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(mp.call_args.kwargs.get('refresh'), True)
         with patch('app.chat', return_value={'reply': 'Answer', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
             r = self.client.post('/chat', json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'context': {'note': 'x' * 5000}, 'search': False})
             self.assertEqual(r.status_code, 200)

@@ -63,11 +63,96 @@ function boardGames(games, limit = 8) {
     )
     .slice(0, limit);
 }
+function boardCacheKey(game) {
+  const id =
+    game?.gameId ||
+    `${game?.away?.tricode || "AWAY"}@${game?.home?.tricode || "HOME"}`;
+  const tip = game?.tipUtc ? String(game.tipUtc) : "";
+  return `${id}:${tip}`;
+}
+function pruneBoardCache(cache, now = Date.now()) {
+  const out = {};
+  if (!cache || typeof cache !== "object") return out;
+  for (const [k, entry] of Object.entries(cache)) {
+    if (!entry || typeof entry !== "object") continue;
+    const tipMs = Date.parse(entry.tipUtc || "");
+    if (Number.isFinite(tipMs) && tipMs < now - 2 * 3600000) continue;
+    out[k] = entry;
+  }
+  return out;
+}
+function uncachedBoardGames(games, cache) {
+  return (games || []).filter((g) => {
+    const entry = cache?.[boardCacheKey(g)];
+    return !(entry && entry.status === "ready" && entry.data);
+  });
+}
+function availabilityAlerts(matchup) {
+  const report = matchup?.availability;
+  if (Array.isArray(report?.alerts)) return report.alerts;
+  const out = [];
+  for (const side of ["away", "home"]) {
+    const code =
+      matchup?.[side]?.team?.TEAM_ABBREVIATION || side.toUpperCase();
+    for (const p of matchup?.[side]?.players || []) {
+      const status = p?.availability;
+      const cat = p?.availabilityCategory;
+      const limit = p?.minuteLimit;
+      if (
+        ["Out", "Doubtful", "Questionable", "Probable"].includes(status) ||
+        ["rest", "suspension", "late_scratch"].includes(cat) ||
+        limit
+      ) {
+        out.push({
+          team: code,
+          player: p.PLAYER_NAME,
+          status: status || "Unknown",
+          category: cat,
+          reason: p.availabilityReason,
+          minuteLimit: limit,
+        });
+      }
+    }
+  }
+  return out;
+}
+function confirmedStarters(matchup, teamCode) {
+  const fromReport = matchup?.availability?.starters?.[teamCode];
+  if (Array.isArray(fromReport) && fromReport.length) return fromReport;
+  const side =
+    matchup?.home?.team?.TEAM_ABBREVIATION === teamCode ? "home" : "away";
+  return (matchup?.[side]?.players || [])
+    .filter((p) => p?.lineupRole === "Starter" && p?.availability !== "Out")
+    .map((p) => p.PLAYER_NAME);
+}
+function strengthAdjustment(matchup, homeCode, awayCode) {
+  const report = matchup?.availability;
+  const pred = matchup?.prediction;
+  if (!report) return null;
+  return {
+    baselineHomePct: report.baselineHomePct ?? pred?.homeEdgePct,
+    baselineAwayPct:
+      report.baselineAwayPct ??
+      (report.baselineHomePct != null
+        ? 100 - report.baselineHomePct
+        : pred?.awayEdgePct),
+    adjustedHomePct: report.adjustedHomePct ?? pred?.homeEdgePct,
+    adjustedAwayPct: report.adjustedAwayPct ?? pred?.awayEdgePct,
+    baselineTop5Pts: report.baselineTop5Pts || {},
+    adjustedTop5Pts: report.adjustedTop5Pts || {},
+    excludedOut: report.excludedOut || {
+      [homeCode]: [],
+      [awayCode]: [],
+    },
+  };
+}
 function projectedLeaders(players, limit = 5) {
   return (players || [])
     .filter((p) => p && p.availability !== "Out")
     .sort(
       (a, b) =>
+        (b.lineupRole === "Starter" ? 1 : 0) -
+          (a.lineupRole === "Starter" ? 1 : 0) ||
         (Number(b.MIN) || 0) - (Number(a.MIN) || 0) ||
         (Number(b.PTS) || 0) - (Number(a.PTS) || 0),
     )
@@ -102,6 +187,12 @@ module.exports = {
   gameLabel,
   emptyHint,
   boardGames,
+  boardCacheKey,
+  pruneBoardCache,
+  uncachedBoardGames,
+  availabilityAlerts,
+  confirmedStarters,
+  strengthAdjustment,
   projectedLeaders,
   tabDirection,
   gameDraftPrefill,

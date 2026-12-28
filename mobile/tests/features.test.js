@@ -41,7 +41,7 @@ test("availability follows the player from each Stats list into their profile", 
   const fs = require("node:fs");
   for (const screen of ["Board", "Stats", "MatchupView", "PlayerProfile"]) {
     const src = fs.readFileSync(require.resolve("../src/"+screen), "utf8");
-    assert.match(src, /<PlayerStatus status=\{(player|p)\.availability\}/, screen);
+    assert.match(src, /<PlayerStatus\s+status=\{(player|p)\.availability\}/, screen);
   }
 });
 

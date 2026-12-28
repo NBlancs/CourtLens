@@ -1,11 +1,35 @@
 BUILD = 1
-import json, os, urllib.request, re
+import copy, json, os, urllib.request, re
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 import launcher
 import espn
 from pathlib import Path
+
+_MATCHUP_CACHE = {}
+_VALID_CATEGORIES = ('injury', 'rest', 'suspension', 'late_scratch', 'other')
+_VALID_STATUSES = ('Out', 'Doubtful', 'Questionable', 'Probable', 'Available')
+_VALID_ROLES = ('Starter', 'Bench')
+
+
+def matchup_cache_key(season, home_id, away_id, tip):
+    if not tip or not isinstance(tip, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(tip.replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if not dt.tzinfo:
+        return None
+    return f'{season}:{int(home_id)}:{int(away_id)}:{dt.astimezone(timezone.utc).isoformat()}'
+
+
+def _top5_pts(players):
+    return round(sum(
+        float(p.get('PTS') or 0.0)
+        for p in sorted(players, key=lambda x: -float(x.get('PTS') or 0.0))[:5]
+    ), 1)
 
 if not os.getenv("VERCEL"):
     from dotenv import load_dotenv
@@ -297,20 +321,26 @@ def availability_prediction(home, away, hp, ap, tip, now):
         names = {code: [p['PLAYER_NAME'] for p in players] for code, players in rosters.items()}
         blocks = ask(
             'Search the latest official NBA injury report and nba.com team updates for this exact '
-            'home then away matchup. Check both lineups, rest, suspensions and late changes. '
+            'home then away matchup. Check injuries, rest/load management (e.g. back-to-backs), '
+            'suspensions, late scratches, confirmed starting lineups, and minute restrictions. '
             'Return only JSON {"tip":"exact supplied UTC tip","teams":[{"team":"tricode",'
             '"published":"ISO timestamp with offset","source":"official cited URL",'
-            '"players":[{"name":"exact supplied roster name","status":"Out"}]}]}. '
+            '"starters":["confirmed starter exact roster name"],'
+            '"players":[{"name":"exact supplied roster name","status":"Out",'
+            '"category":"injury|rest|suspension|late_scratch|other",'
+            '"reason":"brief verified reason","lineupRole":"Starter|Bench",'
+            '"minuteLimit":"optional limit e.g. 24 min limit"}]}]}. '
             'Cite both reports using web citations. Include both teams even if no injuries. '
             'Only list expressly reported statuses Out, Doubtful, Questionable, Probable, Available. '
-            'Never infer availability. For conflicting, unsubmitted or missing reports return {}. '
+            'Only list confirmed starters; never infer unconfirmed starters or unlisted players. '
+            'For conflicting, unsubmitted or missing reports return {}. '
             + json.dumps(dict(tip=tip, rosters=names)), search=True)
         evidence(blocks)
         cited = {c['url'] for b in blocks if b.get('type') == 'text' for c in b.get('citations', [])}
         doc = json.loads(prose(blocks))
         if doc['tip'] != tip or len(doc['teams']) != 2:
             raise ValueError('Wrong game')
-        updates, sources, published = {}, set(), {}
+        updates, details, starters, sources, published = {}, {}, {}, set(), {}
         for team in doc['teams']:
             code = team['team']
             stamp = datetime.fromisoformat(team['published'].replace('Z', '+00:00'))
@@ -320,34 +350,138 @@ def availability_prediction(home, away, hp, ap, tip, now):
             sources.add(team['source'])
             published[code] = team['published']
             updates[code] = {}
+            details[code] = {}
             if not isinstance(team['players'], list):
                 raise ValueError('Invalid report')
             for item in team['players']:
                 name, status = item['name'], item['status']
                 if (names[code].count(name) != 1 or name in updates[code]
-                        or status not in ('Out','Doubtful','Questionable','Probable','Available')):
+                        or status not in _VALID_STATUSES):
                     raise ValueError('Unresolved player')
+                meta = {}
+                category = item.get('category')
+                if category is not None:
+                    if category not in _VALID_CATEGORIES:
+                        raise ValueError('Invalid category')
+                    meta['availabilityCategory'] = category
+                reason = item.get('reason')
+                if reason is not None:
+                    if not isinstance(reason, str) or len(reason.strip()) > 120:
+                        raise ValueError('Invalid reason')
+                    if reason.strip():
+                        meta['availabilityReason'] = reason.strip()
+                role = item.get('lineupRole')
+                if role is not None:
+                    if role not in _VALID_ROLES:
+                        raise ValueError('Invalid lineup role')
+                    meta['lineupRole'] = role
+                limit = item.get('minuteLimit')
+                if limit is not None:
+                    if not isinstance(limit, str) or len(limit.strip()) > 60:
+                        raise ValueError('Invalid minute limit')
+                    if limit.strip():
+                        meta['minuteLimit'] = limit.strip()
                 updates[code][name] = status
+                details[code][name] = meta
+            raw_starters = team.get('starters') or []
+            if not isinstance(raw_starters, list) or len(raw_starters) > 5:
+                raise ValueError('Invalid starters')
+            clean_starters = []
+            for sname in raw_starters:
+                if (not isinstance(sname, str) or names[code].count(sname) != 1
+                        or sname in clean_starters or updates[code].get(sname) == 'Out'):
+                    raise ValueError('Invalid starter')
+                clean_starters.append(sname)
+            starters[code] = clean_starters
     except (ValueError, KeyError, TypeError, AttributeError, OSError, RuntimeError, OverflowError):
         return baseline(), None
 
     original = baseline()
+    baseline_top5 = {code: _top5_pts(players) for code, players in rosters.items()}
+    excluded_out = {}
+    alerts = []
     for code, players in rosters.items():
+        excluded_out[code] = []
+        starter_set = set(starters.get(code, []))
         for player in players:
-            player['availability'] = updates[code].get(player['PLAYER_NAME'], 'Unknown')
+            pname = player['PLAYER_NAME']
+            status = updates[code].get(pname, 'Unknown')
+            player['availability'] = status
+            meta = details[code].get(pname, {})
+            for mk, mv in meta.items():
+                player[mk] = mv
+            if pname in starter_set and 'lineupRole' not in meta:
+                player['lineupRole'] = 'Starter'
+            if status == 'Out':
+                excluded_out[code].append(pname)
+            if (status in ('Out', 'Doubtful', 'Questionable', 'Probable')
+                    or meta.get('availabilityCategory') in ('rest', 'suspension', 'late_scratch')
+                    or meta.get('minuteLimit')):
+                alert = dict(team=code, player=pname, status=status)
+                if meta.get('availabilityCategory'):
+                    alert['category'] = meta['availabilityCategory']
+                if meta.get('availabilityReason'):
+                    alert['reason'] = meta['availabilityReason']
+                if meta.get('minuteLimit'):
+                    alert['minuteLimit'] = meta['minuteLimit']
+                alerts.append(alert)
+
     def eligible(players):
         return [p for p in players if p['availability'] != 'Out']
-    adjusted = compute_matchup_prediction(home, away, eligible(hp), eligible(ap))
-    return adjusted, dict(sources=sorted(sources), published=published, tip=tip,
-                          retrieved=datetime.now(timezone.utc).isoformat(),
-                          baselineHomePct=original['homeEdgePct'])
+
+    adj_home_players = eligible(hp)
+    adj_away_players = eligible(ap)
+    adjusted = compute_matchup_prediction(home, away, adj_home_players, adj_away_players)
+    adjusted_top5 = {
+        home['TEAM_ABBREVIATION']: _top5_pts(adj_home_players),
+        away['TEAM_ABBREVIATION']: _top5_pts(adj_away_players),
+    }
+    return adjusted, dict(
+        sources=sorted(sources),
+        published=published,
+        tip=tip,
+        retrieved=datetime.now(timezone.utc).isoformat(),
+        cached=False,
+        baselineHomePct=original['homeEdgePct'],
+        baselineAwayPct=original['awayEdgePct'],
+        adjustedHomePct=adjusted['homeEdgePct'],
+        adjustedAwayPct=adjusted['awayEdgePct'],
+        baselineTop5Pts=baseline_top5,
+        adjustedTop5Pts=adjusted_top5,
+        excludedOut=excluded_out,
+        starters=starters,
+        alerts=alerts,
+    )
 
 
-def matchup_preview(home_id,away_id,season=None,tip=None,now=None):
+def matchup_preview(home_id,away_id,season=None,tip=None,now=None,refresh=False):
     season=validate_season(season or current_season())
     hid,aid=int(home_id),int(away_id)
     if hid==aid:
         raise ValueError('Home and away teams must differ')
+    now=now or datetime.now(timezone.utc)
+    cache_key=matchup_cache_key(season,hid,aid,tip)
+    if cache_key and not refresh:
+        entry=_MATCHUP_CACHE.get(cache_key)
+        if entry and entry['expires_at']>now:
+            cached_payload=copy.deepcopy(entry['payload'])
+            cached_payload['cached']=True
+            if isinstance(cached_payload.get('availability'),dict):
+                cached_payload['availability']['cached']=True
+            return cached_payload
+        if os.getenv('DATABASE_URL'):
+            try:
+                import store
+                db_entry=store.read_matchup_cache(cache_key)
+                if db_entry and db_entry.get('payload'):
+                    _MATCHUP_CACHE[cache_key]=dict(expires_at=db_entry['expires_at'],payload=copy.deepcopy(db_entry['payload']))
+                    cached_payload=copy.deepcopy(db_entry['payload'])
+                    cached_payload['cached']=True
+                    if isinstance(cached_payload.get('availability'),dict):
+                        cached_payload['availability']['cached']=True
+                    return cached_payload
+            except Exception:
+                pass
     if _prefer_espn():
         home_team,away_team,home_players,away_players=espn.matchup_data(hid,aid,season)
     else:
@@ -401,14 +535,31 @@ def matchup_preview(home_id,away_id,season=None,tip=None,now=None):
         except Exception:
             home_team,away_team,home_players,away_players=espn.matchup_data(hid,aid,season)
     prediction, availability = availability_prediction(
-        home_team, away_team, home_players, away_players, tip, now or datetime.now(timezone.utc))
-    return dict(
+        home_team, away_team, home_players, away_players, tip, now)
+    result=dict(
         availability=availability,
         season=season,
         home=dict(team=home_team,players=home_players),
         away=dict(team=away_team,players=away_players),
         prediction=prediction,
+        cached=False,
     )
+    if cache_key:
+        try:
+            tip_dt=datetime.fromisoformat(tip.replace('Z','+00:00'))
+            if tip_dt>now:
+                ttl=timedelta(hours=24) if availability else timedelta(minutes=15)
+                expires_at=min(tip_dt,now+ttl)
+                _MATCHUP_CACHE[cache_key]=dict(expires_at=expires_at,payload=copy.deepcopy(result))
+                if os.getenv('DATABASE_URL'):
+                    try:
+                        import store
+                        store.save_matchup_cache(cache_key,expires_at,result)
+                    except Exception:
+                        pass
+        except ValueError:
+            pass
+    return result
 
 def team_roster_stats(team_id,season=None):
     season=validate_season(season or current_season())

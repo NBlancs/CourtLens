@@ -77,6 +77,17 @@ def valid_body(action, body):
         if body.get('context') is not None and len(json.dumps(body['context'])) > 24000:
             return False
         return set(body.keys()) <= {'message', 'history', 'context', 'search'}
+    if action == 'matchup':
+        if len(body) > 5 or not set(body.keys()) <= {'home_id', 'away_id', 'season', 'tip', 'refresh'}:
+            return False
+        if body.get('refresh') is not None and not isinstance(body.get('refresh'), bool):
+            return False
+        return all(
+            (isinstance(v, str) and len(v) <= 64)
+            or (isinstance(v, int) and not isinstance(v, bool))
+            for k, v in body.items()
+            if k != 'refresh'
+        )
     if action in PUBLIC_ACTIONS:
         if len(body) > 3:
             return False

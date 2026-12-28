@@ -70,3 +70,28 @@ def save_report(sid, report):
             WHERE id = %s AND expires_at > now() RETURNING id
         """, (report, sid)).fetchone():
             raise ValueError('Session expired')
+
+
+def read_matchup_cache(cache_key):
+    with connect() as db:
+        ensure_schema(db)
+        row = db.execute("""
+            SELECT expires_at, payload FROM court_matchup_cache
+            WHERE cache_key = %s AND expires_at > now()
+        """, (cache_key,)).fetchone()
+        if row:
+            return dict(expires_at=row[0], payload=row[1])
+
+
+def save_matchup_cache(cache_key, expires_at, payload):
+    with connect() as db:
+        ensure_schema(db)
+        db.execute("DELETE FROM court_matchup_cache WHERE expires_at <= now()")
+        db.execute("""
+            INSERT INTO court_matchup_cache (cache_key, expires_at, payload, cached_at)
+            VALUES (%s, %s, %s::jsonb, now())
+            ON CONFLICT (cache_key) DO UPDATE
+            SET expires_at = EXCLUDED.expires_at,
+                payload = EXCLUDED.payload,
+                cached_at = now()
+        """, (cache_key, expires_at, json.dumps(payload)))

@@ -14,3 +14,17 @@ export const saveUpdateMemory = (memory) => {
     localStorage.setItem("courtlens-updates", JSON.stringify(memory || {}));
   } catch {}
 };
+
+export const readBoardCache = () => {
+  try {
+    return JSON.parse(localStorage.getItem("courtlens-board-cache") || "{}");
+  } catch {
+    return {};
+  }
+};
+
+export const saveBoardCache = (cache) => {
+  try {
+    localStorage.setItem("courtlens-board-cache", JSON.stringify(cache || {}));
+  } catch {}
+};

@@ -11,3 +11,11 @@ CREATE TABLE IF NOT EXISTS court_requests (
     minute timestamptz PRIMARY KEY,
     total integer NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS court_matchup_cache (
+    cache_key text PRIMARY KEY,
+    expires_at timestamptz NOT NULL,
+    payload jsonb NOT NULL,
+    cached_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS court_matchup_cache_expiry ON court_matchup_cache (expires_at);

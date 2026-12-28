@@ -24,3 +24,20 @@ export const saveUpdateMemory = (memory) => {
     );
   } catch {}
 };
+
+export const readBoardCache = () => {
+  try {
+    const f = new File(Paths.document, "courtlens-board-cache.json");
+    return f.exists ? JSON.parse(f.textSync() || "{}") : {};
+  } catch {
+    return {};
+  }
+};
+
+export const saveBoardCache = (cache) => {
+  try {
+    new File(Paths.document, "courtlens-board-cache.json").write(
+      JSON.stringify(cache || {}),
+    );
+  } catch {}
+};

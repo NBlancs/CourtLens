@@ -1,11 +1,8 @@
 import { Headshot } from "./src/Media";
 import { EntrySheet } from "./src/EntrySheet";
-import { tabDirection } from "./src/presentation";
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Animated,
   AppState,
-  Easing,
   Image,
   Keyboard,
   ScrollView,
@@ -14,7 +11,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Linking,
-  useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
@@ -289,8 +285,6 @@ export default function App() {
   const [tab, select] = useState("Board");
   const [rows, change] = useState(stored.date === today() ? stored.rows : []),
     [bans, ban] = useState(stored.bans || []);
-  const slideX = useRef(new Animated.Value(0)).current;
-  const { width: windowWidth } = useWindowDimensions();
   const [name, type] = useState(""),
     [draft, edit] = useState(null),
     [day, date] = useState(today);
@@ -416,22 +410,8 @@ export default function App() {
   }, [rows, bans, day, apiUrl, mode]);
 
   function go(t) {
-    if (t === tab) {
-      scroll.current?.scrollTo({ y: 0, animated: false });
-      return;
-    }
-    const dir = tabDirection(tab, t, TABS);
-    const offset = dir * Math.min(Math.round(windowWidth * 0.25), 110);
-    slideX.stopAnimation();
-    slideX.setValue(offset);
     select(t);
     scroll.current?.scrollTo({ y: 0, animated: false });
-    Animated.timing(slideX, {
-      toValue: 0,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== "web",
-    }).start();
   }
 
   const b = board(rows, bans);
@@ -480,7 +460,6 @@ export default function App() {
                 maxWidth: 620,
                 alignSelf: "center",
                 flex: 1,
-                overflow: "hidden",
               }}
             >
               {!profiles[tab] && !(keyboardVisible && tab === "Chat") && (
@@ -512,9 +491,6 @@ export default function App() {
                 </View>
               )}
 
-              <Animated.View
-                style={{ flex: 1, transform: [{ translateX: slideX }] }}
-              >
               <ScrollView
                 ref={scroll}
                 onScroll={(e) => {
@@ -827,7 +803,6 @@ export default function App() {
                   onClearContext={() => setChatContext(null)}
                 />
               </View>
-              </Animated.View>
 
               {!keyboardVisible && (
                 <NavDock
