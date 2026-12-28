@@ -1,28 +1,23 @@
 import React, { useState } from "react";
-import { View, Text, Pressable, TextInput, Platform, Linking } from "react-native";
 import {
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  Platform,
+  Linking,
+  useWindowDimensions,
+} from "react-native";
+import {
+  ChevronRight,
   AlertTriangle,
   CheckCircle2,
   Info,
   XCircle,
 } from "lucide-react-native";
-import {
-  themes,
-  fonts,
-  radii,
-  spacing,
-  tabular,
-  type,
-} from "./theme";
+import { themes, fonts, radii, spacing, tabular, type } from "./theme";
 
-export {
-  themes,
-  fonts,
-  radii,
-  spacing,
-  tabular,
-  type,
-};
+export { themes, fonts, radii, spacing, tabular, type };
 
 export const ThemeContext = React.createContext(themes.Dark);
 export const useTheme = () => React.useContext(ThemeContext);
@@ -72,6 +67,8 @@ export function T({
   selectable = false,
 }) {
   const { colors } = useTheme();
+  // Android can measure the mixed-case string before transforming its glyphs.
+  const preformat = Platform.OS === "android" && uppercase;
   return (
     <Text
       selectable={selectable}
@@ -83,13 +80,16 @@ export function T({
           lineHeight: lineHeight ?? Math.ceil(size * (display ? 1.18 : 1.38)),
           letterSpacing:
             letterSpacing !== undefined ? letterSpacing : display ? 0.2 : 0,
-          textTransform: uppercase ? "uppercase" : "none",
+          textTransform: uppercase && !preformat ? "uppercase" : "none",
         },
         useTabular ? tabular : null,
         style,
       ]}
     >
-      {children}
+      {preformat
+        ? React.Children.map(children, child =>
+            typeof child === "string" ? child.toUpperCase() : child)
+        : children}
     </Text>
   );
 }
@@ -126,9 +126,9 @@ export function Card({ children, variant = "default", dark = false, style }) {
     <View
       style={[
         {
-          padding: spacing.lg,
-          borderRadius: radii.card,
-          gap: spacing.md,
+          padding: spacing.md,
+          borderRadius: radii.tile,
+          gap: spacing.sm,
         },
         preset,
         style,
@@ -140,6 +140,7 @@ export function Card({ children, variant = "default", dark = false, style }) {
 }
 
 export function Button({
+  prominent = false,
   children,
   onPress,
   icon: Icon,
@@ -174,7 +175,7 @@ export function Button({
           gap: 7,
           paddingHorizontal: pill ? 18 : 14,
           paddingVertical: 10,
-          borderRadius: pill ? radii.pill : radii.button,
+          borderRadius: pill ? radii.tile : radii.button,
           opacity: disabled ? 0.4 : pressed ? 0.82 : 1,
           backgroundColor: preset.backgroundColor,
           borderColor: preset.borderColor,
@@ -187,10 +188,11 @@ export function Button({
       <T
         display
         bold
-        size={13}
+        size={prominent ? 19 : 15}
+        uppercase={prominent}
         letterSpacing={0.5}
         color={preset.color}
-        style={{ textAlign: "center" }}
+        style={{ textAlign: "center", flexShrink: 1 }}
       >
         {children}
       </T>
@@ -198,11 +200,20 @@ export function Button({
   );
 }
 
-export function Field({ label, value, set, ...props }) {
+export function Field({
+  label,
+  value,
+  set,
+  error,
+  inputRef,
+  onActivate,
+  full = false,
+  ...props
+}) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
   return (
-    <View style={{ gap: 6, flexGrow: 1, flexBasis: 120 }}>
+    <View style={{ gap: 4, ...(full ? {} : { flexGrow: 1, flexBasis: 120 }) }}>
       <T
         display
         bold
@@ -214,10 +225,15 @@ export function Field({ label, value, set, ...props }) {
         {label}
       </T>
       <TextInput
+        ref={inputRef}
         accessibilityLabel={label}
+        accessibilityHint={error}
         value={String(value ?? "")}
         onChangeText={set}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          setFocused(true);
+          onActivate?.();
+        }}
         onBlur={() => setFocused(false)}
         placeholderTextColor={colors.textMuted}
         selectionColor={colors.accent}
@@ -231,13 +247,24 @@ export function Field({ label, value, set, ...props }) {
             borderRadius: radii.input,
             backgroundColor: colors.surfaceElevated,
             borderWidth: focused ? 1.5 : 1,
-            borderColor: focused ? colors.accent : colors.borderSubtle,
+            borderColor: error
+              ? colors.missText
+              : focused
+                ? colors.accent
+                : colors.fieldEdge,
             minHeight: 46,
           },
           props.style,
         ]}
         {...props}
       />
+      {!!error && (
+        <View accessibilityLiveRegion="polite">
+          <T size={13} color={colors.missText}>
+            {error}
+          </T>
+        </View>
+      )}
     </View>
   );
 }
@@ -250,11 +277,11 @@ export function Choice({ items, value, set, variant = "chips" }) {
         style={{
           flexDirection: "row",
           backgroundColor: colors.surface,
-          borderRadius: radii.pill,
+          borderRadius: radii.tile,
           borderWidth: 1,
           borderColor: colors.borderSubtle,
-          padding: 4,
-          gap: 4,
+          padding: 2,
+          gap: 2,
         }}
       >
         {items.map((x) => {
@@ -268,21 +295,20 @@ export function Choice({ items, value, set, variant = "chips" }) {
               style={({ pressed }) => ({
                 flex: 1,
                 minHeight: 44,
-                borderRadius: radii.pill,
+                borderRadius: radii.tile - 2,
                 justifyContent: "center",
                 alignItems: "center",
-                paddingHorizontal: 14,
-                backgroundColor: selected ? colors.accent : "transparent",
+                paddingHorizontal: 4,
+                backgroundColor: selected ? colors.segmentBg : "transparent",
                 opacity: pressed ? 0.85 : 1,
               })}
             >
               <T
                 display
                 bold
-                uppercase
-                size={13}
-                letterSpacing={0.6}
-                color={selected ? colors.textOnAccent : colors.textSecondary}
+                size={15}
+                style={{ textAlign: "center" }}
+                color={selected ? colors.segmentText : colors.textSecondary}
               >
                 {x}
               </T>
@@ -306,7 +332,7 @@ export function Choice({ items, value, set, variant = "chips" }) {
               minHeight: 44,
               paddingHorizontal: 16,
               paddingVertical: 10,
-              borderRadius: radii.pill,
+              borderRadius: radii.button,
               justifyContent: "center",
               alignItems: "center",
               backgroundColor: selected ? colors.accentMuted : colors.surface,
@@ -412,7 +438,7 @@ export function NavDock({ items, value, onChange, icons = {} }) {
   return (
     <View
       style={{
-        paddingHorizontal: spacing.lg,
+        paddingHorizontal: spacing.sm,
         paddingTop: spacing.xs,
         paddingBottom: 10,
         backgroundColor: colors.canvas,
@@ -422,48 +448,51 @@ export function NavDock({ items, value, onChange, icons = {} }) {
         style={{
           flexDirection: "row",
           backgroundColor: colors.surface,
-          borderRadius: radii.pill,
+          borderRadius: radii.tile,
           borderWidth: 1,
           borderColor: colors.borderSubtle,
           padding: 6,
           gap: 4,
-          shadowColor: colors.canvas,
-          shadowOpacity: 0.65,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 6 },
-          elevation: 8,
         }}
       >
         {items.map((item) => {
           const active = item === value;
           const Icon = icons[item];
-          const color = active ? colors.accent : colors.textSecondary;
+          const color = active ? colors.dockActiveText : colors.textPrimary;
           return (
             <Pressable
               key={item}
               accessibilityRole="tab"
+              accessibilityLabel={item}
               accessibilityState={{ selected: active }}
               onPress={() => onChange(item)}
               style={({ pressed }) => ({
                 flex: 1,
                 minHeight: 44,
-                borderRadius: radii.pill,
+                borderRadius: radii.tile,
                 alignItems: "center",
                 justifyContent: "center",
-                paddingHorizontal: 4,
+                paddingHorizontal: 1,
                 paddingVertical: 4,
                 gap: 2,
-                backgroundColor: active ? colors.accentMuted : "transparent",
+                backgroundColor: active ? colors.dockActiveBg : "transparent",
                 opacity: pressed ? 0.85 : 1,
               })}
             >
-              {Icon && <Icon size={15} color={color} strokeWidth={active ? 2.4 : 1.9} />}
+              {Icon && (
+                <Icon
+                  size={20}
+                  color={color}
+                  strokeWidth={active ? 2.4 : 1.9}
+                />
+              )}
               <T
                 display
                 bold
                 uppercase
-                size={11}
-                lineHeight={13}
+                size={12}
+                style={{ textAlign: "center" }}
+                lineHeight={15}
                 letterSpacing={0.4}
                 color={color}
               >
@@ -477,31 +506,131 @@ export function NavDock({ items, value, onChange, icons = {} }) {
   );
 }
 
+export function RosterRow({ player, photo, status, onPress, disabled = false }) {
+  const { colors } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width / fontScale < 345;
+  const header = !player;
+  const Container = header ? View : Pressable;
+  const layout = {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing.sm,
+    minHeight: header ? 32 : 60,
+    paddingVertical: spacing.xs,
+    borderBottomWidth: 1,
+    borderColor: colors.borderSubtle,
+  };
+  return (
+    <Container
+      accessibilityRole={header ? "header" : "button"}
+      disabled={header ? undefined : disabled}
+      onPress={onPress}
+      style={
+        header
+          ? layout
+          : ({ pressed }) => [
+              layout,
+              {
+                backgroundColor: pressed ? colors.accentMuted : "transparent",
+                opacity: disabled ? 0.4 : 1,
+              },
+            ]
+      }
+    >
+      <View
+        style={{
+          flex: 1.3,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.sm,
+        }}
+      >
+        {!compact && photo}
+        <View style={{ flex: 1 }}>
+          <T
+            display
+            uppercase
+            size={header ? 13 : 17}
+            color={header ? colors.textSecondary : colors.textPrimary}
+          >
+            {player?.PLAYER_NAME ?? "Player"}
+          </T>
+          {!header && (
+            <T size={12} color={colors.textSecondary}>
+              {[
+                player.POSITION,
+                player.GP != null && player.GP + " GP",
+                player.MIN != null && player.MIN + " MIN",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </T>
+          )}
+          {status}
+        </View>
+      </View>
+      {["PTS", "REB", "AST"].map((stat) => (
+        <T
+          key={stat}
+          display
+          tabular
+          size={header ? 13 : 16}
+          color={header ? colors.textSecondary : colors.textPrimary}
+          style={{ flex: 0.36, textAlign: "right" }}
+        >
+          {header ? stat : (player[stat] ?? "—")}
+        </T>
+      ))}
+      <View style={{ width: 20, alignItems: "flex-end" }}>
+        {!header && <ChevronRight size={16} color={colors.textSecondary} />}
+      </View>
+    </Container>
+  );
+}
+
 export function PlayerStatus({ status }) {
   if (!status || status === "Unknown") return null;
-  const tone = status === "Out" ? "miss" : status === "Available" ? "hit" : "warn";
-  return <Badge tone={tone} label={status.toUpperCase()} style={{ alignSelf: "flex-start" }} />;
+  const tone =
+    status === "Out" ? "miss" : status === "Available" ? "hit" : "warn";
+  return (
+    <Badge
+      tone={tone}
+      label={status.toUpperCase()}
+      style={{ alignSelf: "flex-start" }}
+    />
+  );
 }
 
 export function AvailabilityNote({ report, home, prediction }) {
   const { colors } = useTheme();
-  if (!report) return (
-    <Callout tone="push">
-      {prediction ? "Stats only. " : ""}No current two-team report. Player availability is unknown.
-    </Callout>
-  );
+  if (!report)
+    return (
+      <Callout tone="push">
+        {prediction ? "Stats only. " : ""}No current two-team report. Player
+        availability is unknown.
+      </Callout>
+    );
   return (
     <View style={{ gap: spacing.xs }}>
-      <T bold size={13}>NBA reports · {new Date(report.tip).toLocaleString()}</T>
-      {prediction && <T size={13}>
-        {home} · Stats only {report.baselineHomePct}% · With availability {prediction.homeEdgePct}%. Only OUT players are excluded from top-five scoring.
-      </T>}
+      <T bold size={13}>
+        NBA reports · {new Date(report.tip).toLocaleString()}
+      </T>
+      {prediction && (
+        <T size={13}>
+          {home} · Stats only {report.baselineHomePct}% · With availability{" "}
+          {prediction.homeEdgePct}%. Only OUT players are excluded from top-five
+          scoring.
+        </T>
+      )}
       <T size={12} color={colors.textSecondary}>
-        {Object.entries(report.published).map(([team, time]) =>
-          team + " " + new Date(time).toLocaleString()).join(" · ")}
+        {Object.entries(report.published)
+          .map(([team, time]) => team + " " + new Date(time).toLocaleString())
+          .join(" · ")}
       </T>
       <T size={12} color={colors.textSecondary}>
-        Checked {new Date(report.retrieved).toLocaleString()}. Unmarked players have unknown status. Verify lineups before tip.
+        Checked {new Date(report.retrieved).toLocaleString()}. Unmarked players
+        have unknown status. Verify lineups before tip.
       </T>
       {report.sources.map((url, i) => (
         <Button key={url} onPress={() => Linking.openURL(url).catch(() => {})}>

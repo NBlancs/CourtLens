@@ -1,15 +1,14 @@
 import { Headshot, TeamLogo } from "./Media";
 import { gameOptions } from "./gameOptions";
-import React, { useState, useEffect } from "react";
-import { View, Pressable } from "react-native";
+import React, { useState, useEffect, useRef } from "react";
+import { View } from "react-native";
 import {
   Activity,
   CheckCircle2,
-  ChevronRight,
   ChevronDown,
   ChevronUp,
   Search,
-  Sparkles,
+  ChartNoAxesColumn,
   Swords,
 } from "lucide-react-native";
 import {
@@ -17,6 +16,8 @@ import {
   Card,
   Field,
   Button,
+  RosterRow,
+  PlayerStatus,
   Badge,
   Callout,
   row,
@@ -27,7 +28,7 @@ import {
 import { apiBase } from "./api";
 import PlayerProfile from "./PlayerProfile";
 
-export default function Game({ apiUrl, onAskPlayer }) {
+export default function Game({ onDepth, apiUrl, onAskPlayer }) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
@@ -56,20 +57,34 @@ export default function Game({ apiUrl, onAskPlayer }) {
     let current = true;
     setSchedule(null);
     fetch(base + "/schedule", {
-      method: "POST", signal: controller.signal,
-      headers: { "Content-Type": "application/json" }, body: "{}",
-    }).then(async (response) => {
-      if (!response.ok) throw Error();
-      const data = await response.json();
-      if (current) setSchedule(data.games || []);
-    }).catch(() => {
-      if (current) setSchedule([]);
-    }).finally(() => clearTimeout(timer));
-    return () => { current = false; controller.abort(); clearTimeout(timer); };
+      method: "POST",
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (current) setSchedule(data.games || []);
+      })
+      .catch(() => {
+        if (current) setSchedule([]);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      current = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [base, refresh]);
   const options = gameOptions(schedule);
-  const selected = options.find((g) => g.tip === inputs.tip && g.home === inputs.home &&
-    g.away === inputs.away && g.season === inputs.season);
+  const selected = options.find(
+    (g) =>
+      g.tip === inputs.tip &&
+      g.home === inputs.home &&
+      g.away === inputs.away &&
+      g.season === inputs.season,
+  );
   function chooseGame(game) {
     set(game);
     expand(false);
@@ -81,9 +96,18 @@ export default function Game({ apiUrl, onAskPlayer }) {
     fail("");
   }
   function optionLabel(g) {
-    return g.away + " @ " + g.home + " - " + new Date(g.tip).toLocaleString([], {
-      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-    });
+    return (
+      g.away +
+      " @ " +
+      g.home +
+      " - " +
+      new Date(g.tip).toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    );
   }
 
   async function run(action, mode) {
@@ -135,12 +159,10 @@ export default function Game({ apiUrl, onAskPlayer }) {
     }
   }
 
+  const playerRequest = useRef(0);
   async function openPlayer(team, player) {
-    if (selectedPlayer?.PLAYER_ID === player.PLAYER_ID) {
-      setSelectedPlayer(null);
-      setPlayerDetail(null);
-      return;
-    }
+    const request = ++playerRequest.current;
+    onDepth("profile");
     setSelectedPlayer({ ...player, teamName: team.TEAM_NAME });
     setPlayerDetail(null);
     wait("player");
@@ -160,14 +182,15 @@ export default function Game({ apiUrl, onAskPlayer }) {
         }),
       });
       const data = await response.json();
-      if (!response.ok)
-        fail(data.error || "Unable to load player game logs.");
+      if (request !== playerRequest.current) return;
+      if (!response.ok) fail(data.error || "Unable to load player game logs.");
       else setPlayerDetail(data);
     } catch {
-      fail("Unable to load player game logs.");
+      if (request === playerRequest.current)
+        fail("Unable to load player game logs.");
     } finally {
       clearTimeout(timer);
-      wait("");
+      if (request === playerRequest.current) wait("");
     }
   }
 
@@ -219,46 +242,72 @@ export default function Game({ apiUrl, onAskPlayer }) {
     );
   }
 
+  if (selectedPlayer)
+    return (
+      <PlayerProfile
+        player={selectedPlayer}
+        teamLabel={selectedPlayer.teamName}
+        detail={playerDetail}
+        loading={busy === "player"}
+        error={error}
+        onAskPlayer={handleAsk}
+        onBack={() => {
+          playerRequest.current++;
+          setSelectedPlayer(null);
+          wait("");
+          fail("");
+          onDepth("back");
+        }}
+      />
+    );
+
   return (
     <>
       <Card variant="hero">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Swords size={14} color={colors.accent} strokeWidth={2.2} />
-          <T
-            display
-            bold
-            uppercase
-            size={12}
-            letterSpacing={1}
-            color={colors.accent}
-          >
-            {hosted ? "Hosted API · Vercel + Neon" : "Local Python Bridge"}
+        <View style={row}>
+          <Swords size={18} color={colors.accent} />
+          <T display uppercase weight="800" size={22}>
+            Game forecast
+          </T>
+          <T size={13} color={colors.textSecondary}>
+            {hosted ? "Hosted" : "Local"}
           </T>
         </View>
-        <T display bold size={22} color={colors.textPrimary}>
-          Pregame forecast lab
+        <T color={colors.textSecondary}>
+          Next 48 hours · Select a game or enter the teams and tip time.
         </T>
-        <T size={13} color={colors.textSecondary}>
-          Regular season · Next 48 hours · Official team abbreviations
-        </T>
-        <Button icon={expanded ? ChevronUp : ChevronDown} disabled={!!busy}
-          accessibilityState={{ expanded }} onPress={() => expand(!expanded)}>
+        <Button
+          icon={expanded ? ChevronUp : ChevronDown}
+          disabled={!!busy}
+          accessibilityState={{ expanded }}
+          onPress={() => expand(!expanded)}
+        >
           {selected ? optionLabel(selected) : "Choose an upcoming game"}
         </Button>
         {expanded && (
           <View style={{ gap: spacing.sm }}>
             <T size={12} color={colors.textSecondary}>
-              {schedule === null ? "Loading schedule..." : options.length
-                ? "Local tip times. Select a game to fill all four fields."
-                : "No eligible games loaded. Retry or enter the game manually."}
+              {schedule === null
+                ? "Loading schedule..."
+                : options.length
+                  ? "Local tip times. Select a game to fill all four fields."
+                  : "No eligible games loaded. Retry or enter the game manually."}
             </T>
             {options.map((g) => (
-              <Button key={g.tip + g.home + g.away} active={selected === g}
-                disabled={!!busy} onPress={() => chooseGame(g)}>
+              <Button
+                key={g.tip + g.home + g.away}
+                active={selected === g}
+                disabled={!!busy}
+                onPress={() => chooseGame(g)}
+              >
                 {optionLabel(g)}
               </Button>
             ))}
-            {schedule !== null && <Button disabled={!!busy} onPress={() => retry(refresh + 1)}>Refresh schedule</Button>}
+            {schedule !== null && (
+              <Button disabled={!!busy} onPress={() => retry(refresh + 1)}>
+                Refresh schedule
+              </Button>
+            )}
           </View>
         )}
         <View style={row}>
@@ -292,16 +341,6 @@ export default function Game({ apiUrl, onAskPlayer }) {
 
       {stats && (
         <>
-          {selectedPlayer && (
-            <PlayerProfile
-              player={selectedPlayer}
-              teamLabel={selectedPlayer.teamName}
-              detail={playerDetail}
-              loading={busy === "player"}
-              onAskPlayer={handleAsk}
-            />
-          )}
-
           <Card>
             <T
               display
@@ -316,7 +355,7 @@ export default function Game({ apiUrl, onAskPlayer }) {
             </T>
             <T size={12} color={colors.textSecondary}>
               Tap any player row to view all season averages, L7 averages, and
-              recent games above.
+              recent games.
             </T>
             {stats.data.map(({ team: t, players }) => (
               <View
@@ -327,12 +366,19 @@ export default function Game({ apiUrl, onAskPlayer }) {
                   borderRadius: radii.tile,
                   borderWidth: 1,
                   borderColor: colors.borderSubtle,
-                  padding: 12,
+                  padding: 4,
                 }}
               >
                 <View style={{ ...row, flexWrap: "nowrap" }}>
                   <TeamLogo team={t} />
-                  <T style={{ flex: 1 }} display bold size={19} color={colors.textPrimary} tabular>
+                  <T
+                    style={{ flex: 1 }}
+                    display
+                    bold
+                    size={19}
+                    color={colors.textPrimary}
+                    tabular
+                  >
                     {t.TEAM_NAME} · {t.W}–{t.L}
                   </T>
                 </View>
@@ -347,59 +393,19 @@ export default function Game({ apiUrl, onAskPlayer }) {
                   {t.GP} GP · {t.PTS} PTS · {t.REB} REB · {t.AST} AST · ±
                   {t.PLUS_MINUS}
                 </T>
-                <T
-                  display
-                  uppercase
-                  weight="600"
-                  size={11}
-                  letterSpacing={0.7}
-                  color={colors.textMuted}
-                >
-                  Player / GP · MIN · PTS · REB · AST
-                </T>
-                {players.map((p) => {
-                  const expanded = selectedPlayer?.PLAYER_ID === p.PLAYER_ID;
-                  return (
-                    <Pressable
+                <View>
+                  <RosterRow />
+                  {players.map((p) => (
+                    <RosterRow
+                      disabled={!!busy}
                       key={p.PLAYER_ID}
-                      accessibilityRole="button"
+                      player={p}
+                      photo={<Headshot player={p} size={28} />}
+                      status={<PlayerStatus status={p.availability} />}
                       onPress={() => openPlayer(t, p)}
-                      style={({ pressed }) => ({
-                        minHeight: 44,
-                        flexDirection: "row",
-                        gap: spacing.sm,
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        borderRadius: radii.stripCell,
-                        paddingHorizontal: 8,
-                        paddingVertical: 6,
-                        backgroundColor: expanded
-                          ? colors.accentMuted
-                          : colors.surface,
-                        borderWidth: 1,
-                        borderColor: expanded
-                          ? colors.accent
-                          : colors.borderSubtle,
-                        opacity: pressed ? 0.82 : 1,
-                      })}
-                    >
-                      <Headshot player={p} size={32} />
-                      <T
-                        size={13}
-                        tabular
-                        color={expanded ? colors.accent : colors.textPrimary}
-                        style={{ flex: 1 }}
-                      >
-                        {p.PLAYER_NAME} / {p.GP} · {p.MIN} · {p.PTS} · {p.REB} ·{" "}
-                        {p.AST}
-                      </T>
-                      <ChevronRight
-                        size={15}
-                        color={expanded ? colors.accent : colors.textMuted}
-                      />
-                    </Pressable>
-                  );
-                })}
+                    />
+                  ))}
+                </View>
               </View>
             ))}
           </Card>
@@ -450,7 +456,7 @@ export default function Game({ apiUrl, onAskPlayer }) {
             )}
 
             <Button
-              icon={Sparkles}
+              icon={ChartNoAxesColumn}
               disabled={!!busy}
               onPress={() => run("forecast", "stats")}
             >

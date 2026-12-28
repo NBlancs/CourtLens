@@ -115,7 +115,19 @@ const type = {
   },
 };
 
-function makeTheme(colors) {
+function makeTheme(palette, brightCells = false) {
+  const colors = {
+    ...palette,
+    banner: "#2D3F0E",
+    bannerText: "#F4F7F0",
+    segmentBg: brightCells ? palette.accent : palette.hitBg,
+    segmentText: brightCells ? palette.textOnAccent : palette.hitText,
+    dockActiveBg: "#2D3F0E",
+    dockActiveText: brightCells ? palette.hitText : "#F4F7F0",
+    evidenceBg: brightCells ? palette.surfaceSlip : palette.surface,
+    fieldEdge: palette.textSecondary,
+    scrim: "rgba(10, 12, 9, 0.62)",
+  };
   const statusStyles = {
     hit: {
       backgroundColor: colors.hitBg,
@@ -165,7 +177,16 @@ function makeTheme(colors) {
       color: colors.missText,
     },
   };
-  return { colors, statusStyles, buttonStyles };
+  const logStyles = { ...statusStyles };
+  if (brightCells) {
+    for (const outcome of ["hit", "miss"]) {
+      logStyles[outcome] = {
+        backgroundColor: statusStyles[outcome].color,
+        color: colors.canvas,
+      };
+    }
+  }
+  return { colors, statusStyles, buttonStyles, logStyles };
 }
 
 const themes = {
@@ -175,7 +196,7 @@ const themes = {
     accent: "#A6CA43",
     hitText: "#A6CA43",
     missText: "#F48079",
-  }),
+  }, true),
   Light: makeTheme({
     ...colors,
     canvas: "#EAF0E5", surface: colors.textPrimary, surfaceElevated: "#E3EBDD",

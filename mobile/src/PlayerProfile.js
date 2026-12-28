@@ -1,16 +1,15 @@
 import { Headshot, TeamLogo } from "./Media";
 import React, { useState } from "react";
-import { View } from "react-native";
-import { ArrowUpRight, Sparkles } from "lucide-react-native";
+import { View, Pressable, useWindowDimensions } from "react-native";
+import { recentRows, gameLabel } from "./presentation";
+import { ArrowLeft, ChevronDown, ChevronRight } from "lucide-react-native";
 import {
   T,
   Card,
   Choice,
-  Badge,
   PlayerStatus,
   Button,
   Callout,
-  row,
   useTheme,
   radii,
   spacing,
@@ -72,6 +71,9 @@ function StatSection({ title, items }) {
 
 export default function PlayerProfile({
   player,
+  onBack,
+  backLabel,
+  error,
   teamLabel,
   detail,
   loading = false,
@@ -79,7 +81,10 @@ export default function PlayerProfile({
   onAskPlayer,
 }) {
   const { colors, statusStyles } = useTheme();
-  const [view, setView] = useState("All Avg Stats");
+  const [view, setView] = useState("Recent Games");
+  const [open, setOpen] = useState(null);
+  const { width, fontScale } = useWindowDimensions();
+  const portraitSize = Math.min(190, Math.floor((width - 24) * 0.42));
   if (!player) return null;
 
   const bio = [
@@ -92,65 +97,150 @@ export default function PlayerProfile({
     .filter(Boolean)
     .join(" · ");
 
-  const recentGames =
-    detail?.recent_games?.length > 0
-      ? detail.recent_games
-      : detail?.games
-        ? [...detail.games].reverse()
-        : [];
+  const recentGames = recentRows(detail);
   const l7 = detail?.l7_avg;
-
+  const name = player.PLAYER_NAME.trim().replace(" ", "\n");
+  const compactName = name.length > 17 || width / fontScale < 350;
+  const jersey = String(player.NUM ?? "");
+  const columns = (values, i) => (
+    <>
+      {values.map((value, index) => (
+        <View
+          key={index}
+          style={{
+            flex: index === 0 ? 1.35 : 1,
+            justifyContent: "center",
+            backgroundColor:
+              index === 2 && i != null ? colors.accentMuted : "transparent",
+          }}
+        >
+          <T
+            display
+            uppercase
+            tabular
+            size={i == null ? 13 : 16}
+            color={i == null ? colors.textSecondary : colors.textPrimary}
+            style={{ textAlign: index < 2 ? "left" : "center" }}
+          >
+            {value}
+          </T>
+        </View>
+      ))}
+      <View style={{ width: 18, justifyContent: "center" }}>
+        {i != null &&
+          (open === i ? (
+            <ChevronDown color={colors.textPrimary} size={16} />
+          ) : (
+            <ChevronRight color={colors.textPrimary} size={16} />
+          ))}
+      </View>
+    </>
+  );
   return (
-    <Card variant="ranked">
+    <View style={{ gap: spacing.sm }}>
       <View
         style={{
-          ...row,
-          justifyContent: "space-between",
-          flexWrap: "nowrap",
+          backgroundColor: colors.banner,
+          borderRadius: radii.tile,
+          overflow: "hidden",
+          minHeight: portraitSize + 32,
         }}
       >
-        <Headshot player={player} size={56} />
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <TeamLogo team={teamLabel} size={18} />
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            bottom: 0,
+            right: jersey ? 16 : 0,
+            zIndex: 1,
+          }}
+        >
+          <Headshot player={player} size={portraitSize} portrait />
+        </View>
+        {!!jersey && (
+          <T
+            display
+            weight="800"
+            tabular
+            color={colors.bannerText}
+            size={36}
+            style={{ position: "absolute", right: 12, top: 44, zIndex: 2 }}
+          >
+            {jersey}
+          </T>
+        )}
+        <View
+          style={{
+            width: "56%",
+            paddingHorizontal: spacing.md,
+            paddingBottom: spacing.md,
+            zIndex: 2,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back to roster"
+            onPress={onBack}
+            style={({ pressed }) => ({
+              minHeight: 44,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              opacity: pressed ? 0.82 : 1,
+            })}
+          >
+            <ArrowLeft size={20} color={colors.bannerText} />
             <T
               display
-              bold
               uppercase
-              size={12}
-              letterSpacing={0.6}
-              color={colors.accent}
+              size={16}
+              color={colors.bannerText}
+              style={{ flexShrink: 1 }}
             >
-              {teamLabel || "NBA"}
-              {player.NUM ? ` · #${player.NUM}` : ""}
-              {player.POSITION ? ` · ${player.POSITION}` : ""}
+              {backLabel || teamLabel || "Roster"}
+            </T>
+          </Pressable>
+          <T
+            display
+            uppercase
+            weight="800"
+            size={compactName ? 30 : 40}
+            lineHeight={compactName ? 30 : 38}
+            color={colors.bannerText}
+          >
+            {name}
+          </T>
+          <View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}>
+            <TeamLogo team={teamLabel} size={18} optional />
+            <T
+              display
+              tabular
+              color={colors.bannerText}
+              size={16}
+              style={{ flexShrink: 1 }}
+            >
+              {[teamLabel, jersey && "#" + jersey, player.POSITION]
+                .filter(Boolean)
+                .join(" · ")}
             </T>
           </View>
-          <T display bold size={22} color={colors.textPrimary}>
-            {player.PLAYER_NAME}
+          <T display tabular size={15} color={colors.bannerText}>
+            {num(player.GP)} GP · {num(player.MIN)} MIN
           </T>
-          <PlayerStatus status={player.availability} />
-          {!!bio && (
-            <T size={12} color={colors.textSecondary}>
-              {bio}
-            </T>
-          )}
         </View>
-        <Badge
-          label={`${num(player.GP)} GP`}
-          sublabel={`${num(player.MIN)} MIN`}
-          tone="hit"
-        />
       </View>
-
+      <PlayerStatus status={player.availability} />
+      {!!error && <Callout tone="miss">{error}</Callout>}
       <Choice
         variant="segmented"
-        items={["All Avg Stats", "L7 Avg", "Recent Games"]}
+        items={["Season", "L7 Avg", "Recent Games"]}
         value={view}
         set={setView}
       />
+      {view === "Season" && !!bio && <T color={colors.textSecondary}>{bio}</T>}
 
-      {view === "All Avg Stats" && (
+      {/* All Avg Stats */}
+      {view === "Season" && (
         <View style={{ gap: spacing.md }}>
           <StatSection
             title="Core & Record"
@@ -254,92 +344,89 @@ export default function PlayerProfile({
       {view === "Recent Games" && (
         <View style={{ gap: 8 }}>
           {loading && <Callout tone="push">Loading recent games…</Callout>}
-          {!loading && recentGames.length === 0 && (
-            <Callout tone="warn">No recent games returned for this season.</Callout>
+          {!loading && !error && recentGames.length === 0 && (
+            <Callout tone="warn">
+              No recent games returned for this season.
+            </Callout>
           )}
-          {recentGames.map((g, i) => {
-            const win = g.WL === "W";
-            const preset = win ? statusStyles.hit : statusStyles.miss;
-            return (
+          {recentGames.length > 0 && (
+            <View>
               <View
-                key={i}
                 style={{
-                  backgroundColor: colors.surfaceElevated,
-                  borderRadius: radii.tile,
-                  borderWidth: 1,
-                  borderColor: colors.borderSubtle,
-                  padding: 10,
-                  gap: 6,
+                  flexDirection: "row",
+                  paddingHorizontal: 8,
+                  paddingVertical: 6,
                 }}
               >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                      flex: 1,
-                    }}
-                  >
-                    <TeamLogo
-                      team={String(g.MATCHUP || "").trim().split(/\s+/).pop()}
-                      size={22}
-                      optional
-                    />
-                    <View style={{ flex: 1 }}>
-                      <T display bold size={14} color={colors.textPrimary}>
-                        {g.MATCHUP}
-                      </T>
-                      <T size={11} tabular color={colors.textMuted}>
-                        {g.GAME_DATE} · {num(g.MIN)} MIN · +/- {num(g.PLUS_MINUS)}
-                      </T>
-                    </View>
-                  </View>
-                  <View
-                    style={{
-                      backgroundColor: preset.backgroundColor,
-                      borderColor: preset.borderColor,
-                      borderWidth: 1,
-                      borderRadius: 6,
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                    }}
-                  >
-                    <T display bold size={11} color={preset.color}>
-                      {g.WL}
-                    </T>
-                  </View>
-                </View>
-
-                <T display bold tabular size={13} color={colors.accent}>
-                  {num(g.PTS)} PTS · {num(g.REB)} REB ({num(g.OREB)}/
-                  {num(g.DREB)}) · {num(g.AST)} AST · {num(g.STL)} STL ·{" "}
-                  {num(g.BLK)} BLK · {num(g.TOV)} TOV · {num(g.PF)} PF
-                </T>
-                <T size={12} tabular color={colors.textSecondary}>
-                  FG {num(g.FGM)}/{num(g.FGA)} ({pct(g.FG_PCT)}) · 3P{" "}
-                  {num(g.FG3M)}/{num(g.FG3A)} ({pct(g.FG3_PCT)}) · FT{" "}
-                  {num(g.FTM)}/{num(g.FTA)} ({pct(g.FT_PCT)})
-                </T>
+                {columns(["Date", "Opp", "PTS", "REB", "AST"])}
               </View>
-            );
-          })}
+              {recentGames.map((g, i) => (
+                <View key={i}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: open === i }}
+                    accessibilityLabel={
+                      g.GAME_DATE +
+                      " " +
+                      g.MATCHUP +
+                      ", " +
+                      num(g.PTS) +
+                      " points, " +
+                      num(g.REB) +
+                      " rebounds, " +
+                      num(g.AST) +
+                      " assists"
+                    }
+                    onPress={() => setOpen(open === i ? null : i)}
+                    style={({ pressed }) => ({
+                      flexDirection: "row",
+                      minHeight: 44,
+                      borderTopWidth: 1,
+                      borderColor: colors.borderSubtle,
+                      paddingHorizontal: 8,
+                      backgroundColor: pressed
+                        ? colors.surfaceElevated
+                        : "transparent",
+                    })}
+                  >
+                    {columns(
+                      [...gameLabel(g), num(g.PTS), num(g.REB), num(g.AST)],
+                      i,
+                    )}
+                  </Pressable>
+                  {open === i && (
+                    <Card>
+                      <T bold tabular>
+                        {g.MATCHUP} · {g.GAME_DATE} · {num(g.WL)}
+                      </T>
+                      <T tabular>
+                        {num(g.MIN)} MIN · +/- {num(g.PLUS_MINUS)} ·{" "}
+                        {num(g.OREB)} OREB · {num(g.DREB)} DREB
+                      </T>
+                      <T tabular>
+                        {num(g.STL)} STL · {num(g.BLK)} BLK · {num(g.TOV)} TOV ·{" "}
+                        {num(g.PF)} PF
+                      </T>
+                      <T tabular>
+                        FG {num(g.FGM)}/{num(g.FGA)} ({pct(g.FG_PCT)}) · 3P{" "}
+                        {num(g.FG3M)}/{num(g.FG3A)} ({pct(g.FG3_PCT)}) · FT{" "}
+                        {num(g.FTM)}/{num(g.FTA)} ({pct(g.FT_PCT)})
+                      </T>
+                    </Card>
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
         </View>
       )}
 
-      <View style={row}>
+      <View style={{ gap: 8 }}>
         {onPrefillProp && detail && detail.games?.length === 7 && (
           <Button
+            prominent
             primary
-            pill
-            icon={ArrowUpRight}
+            style={{ minHeight: 48 }}
             onPress={() =>
               onPrefillProp({
                 player: player.PLAYER_NAME,
@@ -355,8 +442,12 @@ export default function PlayerProfile({
         )}
         {onAskPlayer && (
           <Button
-            pill
-            icon={Sparkles}
+            prominent
+            style={{
+              minHeight: 48,
+              backgroundColor: colors.canvas,
+              borderColor: colors.fieldEdge,
+            }}
             onPress={() =>
               onAskPlayer({
                 label: `${player.PLAYER_NAME} (${teamLabel || "NBA"})`,
@@ -372,6 +463,6 @@ export default function PlayerProfile({
           </Button>
         )}
       </View>
-    </Card>
+    </View>
   );
 }

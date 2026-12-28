@@ -19,7 +19,7 @@ function lum(hex) {
 }
 test("both themes keep labels, actions and status text at 4.5:1",()=>{
   for (const mode of ["Dark","Light"]) {
-    const {colors:c,statusStyles,buttonStyles} = themes[mode];
+    const {colors:c,statusStyles,buttonStyles,logStyles} = themes[mode];
     function check(a,b) {
       const [lo,hi]=[lum(a),lum(b)].sort((x,y)=>x-y);
       assert.ok((hi+0.05)/(lo+0.05)>=4.5,mode+" "+a+" on "+b);
@@ -27,6 +27,12 @@ test("both themes keep labels, actions and status text at 4.5:1",()=>{
     for (const bg of [c.surface,c.canvas,c.surfaceElevated,c.surfaceSlip,c.accentMuted])
       for (const fg of [c.textPrimary,c.textSecondary,c.textMuted,c.accent]) check(fg,bg);
     for (const style of Object.values({...statusStyles,...buttonStyles})) check(style.color,style.backgroundColor);
+    for (const cell of Object.values(logStyles)) check(cell.color,cell.backgroundColor);
+    check(c.segmentText, c.segmentBg);
+    check(c.dockActiveText, c.dockActiveBg);
+    for (const fg of [c.textPrimary, c.textSecondary, c.accent]) check(fg, c.evidenceBg);
+    check(c.bannerText,c.banner);
+    check(c.fieldEdge,c.surfaceElevated);
     assert.equal(lum(c.canvas)>0.5,mode==="Light");
   }
 });

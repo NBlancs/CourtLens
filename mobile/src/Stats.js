@@ -1,4 +1,5 @@
 import { Headshot, TeamLogo } from "./Media";
+import { emptyHint } from "./presentation";
 import { gameOptions } from "./gameOptions";
 import React, { useState, useEffect, useRef } from "react";
 import { View, Pressable } from "react-native";
@@ -7,8 +8,7 @@ import {
   ChevronRight,
   MapPin,
   RefreshCw,
-  Search,
-  Trophy,
+  ArrowLeft,
 } from "lucide-react-native";
 import {
   T,
@@ -18,11 +18,13 @@ import {
   Choice,
   Badge,
   AvailabilityNote,
+  RosterRow,
   PlayerStatus,
   Callout,
   row,
   useTheme,
   radii,
+  spacing,
 } from "./ui";
 import { apiBase } from "./api";
 import PlayerProfile from "./PlayerProfile";
@@ -45,7 +47,7 @@ function formatTip(tipUtc, status) {
   }
 }
 
-export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
+export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
@@ -57,6 +59,8 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
   const [query, setQuery] = useState("");
   const [teams, setTeams] = useState([]);
 
+  const [loadErrors, setLoadErrors] = useState({});
+  const playerRequest = useRef(0);
   const [activeGame, setActiveGame] = useState(null);
   const [matchup, setMatchup] = useState(null);
 
@@ -72,7 +76,10 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
 
   async function post(action, payload) {
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), action === "matchup" ? 105000 : 35000);
+    const timer = setTimeout(
+      () => abort.abort(),
+      action === "matchup" ? 105000 : 35000,
+    );
     try {
       const response = await fetch(base + "/" + action, {
         method: "POST",
@@ -98,6 +105,15 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
     }
   }
 
+  function closePlayer() {
+    playerRequest.current++;
+    setSelectedPlayer(null);
+    setDetail(null);
+    setBusy("");
+    setError("");
+    onDepth("back");
+  }
+
   async function refreshAll() {
     setBusy("loading");
     setError("");
@@ -115,16 +131,16 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
         setTeams(teamsRes.value.teams || []);
         if (teamsRes.value.season) setSeason(teamsRes.value.season);
       }
-      if (
-        schedRes.status === "rejected" &&
-        teamsRes.status === "rejected"
-      ) {
-        setError(
-          teamsRes.reason?.message ||
-            schedRes.reason?.message ||
-            "Unable to load NBA schedule and team stats.",
-        );
-      }
+      setLoadErrors({
+        Upcoming:
+          schedRes.status === "rejected"
+            ? "Schedule unavailable. Check your connection and refresh."
+            : "",
+        Teams:
+          teamsRes.status === "rejected"
+            ? "Team stats unavailable. Check your connection and refresh."
+            : "",
+      });
     } finally {
       setBusy("");
     }
@@ -136,6 +152,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
 
   async function openMatchup(game) {
     const request = ++matchupRequest.current;
+    onDepth("open");
     setActiveGame(game);
     setMatchup(null);
     setSelectedPlayer(null);
@@ -143,8 +160,12 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
     setBusy("matchup");
     setError("");
     try {
-      const homeObj = teams.find((t) => t.TEAM_ABBREVIATION === game.home.tricode);
-      const awayObj = teams.find((t) => t.TEAM_ABBREVIATION === game.away.tricode);
+      const homeObj = teams.find(
+        (t) => t.TEAM_ABBREVIATION === game.home.tricode,
+      );
+      const awayObj = teams.find(
+        (t) => t.TEAM_ABBREVIATION === game.away.tricode,
+      );
       const homeId = game.home.teamId || homeObj?.TEAM_ID;
       const awayId = game.away.teamId || awayObj?.TEAM_ID;
       const data = await post("matchup", {
@@ -154,28 +175,29 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
       });
       if (request === matchupRequest.current) setMatchup(data);
     } catch (e) {
-      if (request === matchupRequest.current) setError(e.message || "Unable to load matchup preview and prediction.");
+      if (request === matchupRequest.current)
+        setError(e.message || "Unable to load matchup preview and prediction.");
     } finally {
       if (request === matchupRequest.current) setBusy("");
     }
   }
 
   async function selectTeam(team) {
-    const resolved =
-      teams.find(
-        (t) =>
-          t.TEAM_ID === team.TEAM_ID || t.TEAM_ABBREVIATION === team.tricode,
-      ) || {
-        TEAM_ID: team.teamId || team.TEAM_ID,
-        TEAM_NAME: team.name || team.TEAM_NAME || team.tricode,
-        TEAM_ABBREVIATION: team.tricode || team.TEAM_ABBREVIATION,
-        W: team.wins ?? team.W ?? 0,
-        L: team.losses ?? team.L ?? 0,
-        PTS: team.PTS ?? "—",
-      };
+    const resolved = teams.find(
+      (t) => t.TEAM_ID === team.TEAM_ID || t.TEAM_ABBREVIATION === team.tricode,
+    ) || {
+      TEAM_ID: team.teamId || team.TEAM_ID,
+      TEAM_NAME: team.name || team.TEAM_NAME || team.tricode,
+      TEAM_ABBREVIATION: team.tricode || team.TEAM_ABBREVIATION,
+      W: team.wins ?? team.W ?? 0,
+      L: team.losses ?? team.L ?? 0,
+      PTS: team.PTS ?? "—",
+    };
     const request = ++rosterRequest.current;
     setPlayers([]);
     setTeamReport(null);
+    setQuery("");
+    if (!selectedTeam) onDepth("open");
     setSelectedTeam(resolved);
     setSelectedPlayer(null);
     setDetail(null);
@@ -183,24 +205,37 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
     setError("");
     try {
       const code = resolved.TEAM_ABBREVIATION;
-      const next = gameOptions(games).find((g) => g.home === code || g.away === code);
-      const id = (abbr) => teams.find((t) => t.TEAM_ABBREVIATION === abbr)?.TEAM_ID;
-      const preview = next && id(next.home) && id(next.away)
-        ? await post("matchup", {home_id: id(next.home), away_id: id(next.away), tip: next.tip}).catch(() => null)
-        : null;
+      const next = gameOptions(games).find(
+        (g) => g.home === code || g.away === code,
+      );
+      const id = (abbr) =>
+        teams.find((t) => t.TEAM_ABBREVIATION === abbr)?.TEAM_ID;
+      const preview =
+        next && id(next.home) && id(next.away)
+          ? await post("matchup", {
+              home_id: id(next.home),
+              away_id: id(next.away),
+              tip: next.tip,
+            }).catch(() => null)
+          : null;
       const roster = preview?.[next?.home === code ? "home" : "away"]?.players;
-      const list = roster?.length ? roster : (await post("roster", {team_id: resolved.TEAM_ID})).players;
+      const list = roster?.length
+        ? roster
+        : (await post("roster", { team_id: resolved.TEAM_ID })).players;
       if (request !== rosterRequest.current) return;
       setPlayers(list || []);
       setTeamReport(preview?.availability || null);
     } catch (e) {
-      if (request === rosterRequest.current) setError(e.message || "Unable to load team roster.");
+      if (request === rosterRequest.current)
+        setError(e.message || "Unable to load team roster.");
     } finally {
       if (request === rosterRequest.current) setBusy("");
     }
   }
 
   async function selectPlayer(player) {
+    const request = ++playerRequest.current;
+    onDepth("profile");
     setSelectedPlayer(player);
     setDetail(null);
     setBusy("player");
@@ -209,11 +244,12 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
       const data = await post("player", {
         player_id: player.PLAYER_ID,
       });
-      setDetail(data);
+      if (request === playerRequest.current) setDetail(data);
     } catch (e) {
-      setError(e.message || "Unable to load player game logs.");
+      if (request === playerRequest.current)
+        setError(e.message || "Unable to load player game logs.");
     } finally {
-      setBusy("");
+      if (request === playerRequest.current) setBusy("");
     }
   }
 
@@ -253,6 +289,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
         error={error}
         onClose={() => {
           matchupRequest.current++;
+          onDepth("back");
           setBusy("");
           setActiveGame(null);
           setMatchup(null);
@@ -260,6 +297,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
           setDetail(null);
           setError("");
         }}
+        onBack={closePlayer}
         selectedPlayer={selectedPlayer}
         onSelectPlayer={(p) => selectPlayer(p)}
         detail={detail}
@@ -294,149 +332,134 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
           (p.POSITION || "").toLowerCase().includes(q),
       )
     : players;
-  const rosterList = visiblePlayers.length ? visiblePlayers : players;
-
+  if (selectedPlayer)
+    return (
+      <PlayerProfile
+        player={selectedPlayer}
+        teamLabel={selectedTeam?.TEAM_ABBREVIATION}
+        backLabel={selectedTeam?.TEAM_NAME}
+        onBack={closePlayer}
+        error={error}
+        detail={detail}
+        loading={busy === "player"}
+        onPrefillProp={onPrefillProp}
+        onAskPlayer={handleAsk}
+      />
+    );
+  const roster = selectedTeam && view === "Teams";
+  const scope = roster ? "roster" : view === "Upcoming" ? "games" : "teams";
+  const problem = error || (!roster && loadErrors[view]);
+  const hint = emptyHint(
+    scope,
+    (roster
+      ? visiblePlayers
+      : view === "Upcoming"
+        ? visibleGames
+        : visibleTeams
+    ).length,
+    q,
+    busy,
+    problem,
+  );
+  function leaveTeam() {
+    rosterRequest.current++;
+    setSelectedTeam(null);
+    setPlayers([]);
+    setTeamReport(null);
+    setError("");
+    setBusy("");
+    setQuery("");
+    onDepth("back");
+  }
   return (
     <>
-      <Card variant="hero">
-        <View style={{ ...row, justifyContent: "space-between" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Trophy size={14} color={colors.accent} strokeWidth={2.2} />
-            <T
-              display
-              bold
-              uppercase
-              size={12}
-              letterSpacing={1}
-              color={colors.accent}
-            >
-              Season {season} · {hosted ? "Hosted" : "Local"}
-            </T>
-          </View>
-          <Button
-            pill
-            icon={RefreshCw}
-            disabled={!!busy}
-            onPress={refreshAll}
-            style={{ minHeight: 36, paddingVertical: 6, paddingHorizontal: 12 }}
+      <Choice
+        variant="segmented"
+        items={["Upcoming", "Teams"]}
+        value={view}
+        set={(next) => {
+          if (next !== view) {
+            if (roster) leaveTeam();
+            setQuery("");
+            setView(next);
+            setError("");
+          }
+        }}
+      />
+      <View style={{ ...row, flexWrap: "nowrap", alignItems: "flex-end" }}>
+        <Field
+          label={"Filter " + scope}
+          value={query}
+          set={setQuery}
+          placeholder={roster ? "Name or position" : "Team or abbreviation"}
+        />
+        <Button
+          icon={RefreshCw}
+          disabled={!!busy}
+          onPress={() => (roster ? selectTeam(selectedTeam) : refreshAll())}
+        >
+          {busy === "loading" ? "Loading…" : "Refresh"}
+        </Button>
+      </View>
+      {!!problem && <Callout tone="miss">{problem}</Callout>}
+      {!!hint && <Callout tone="push">{hint}</Callout>}
+      {roster && (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            onPress={leaveTeam}
+            accessibilityLabel="Back to teams"
+            style={{
+              ...row,
+              minHeight: 48,
+              backgroundColor: colors.surface,
+              padding: spacing.md,
+              borderRadius: radii.tile,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+            }}
           >
-            {busy === "loading" ? "Loading…" : "Refresh"}
-          </Button>
-        </View>
-        <T display bold size={22} color={colors.textPrimary}>
-          Upcoming Matches & NBA Stats
-        </T>
-        <T size={13} color={colors.textSecondary}>
-          Tap any upcoming game to inspect players playing, full stats, and the
-          match winner prediction & methodology.
-        </T>
-        <Choice
-          variant="segmented"
-          items={["Upcoming", "Teams"]}
-          value={view}
-          set={setView}
-        />
-        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-          <View style={{ paddingBottom: 14 }}>
-            <Search size={18} color={colors.textSecondary} />
-          </View>
-          <Field
-            label="Filter matchup, team, or player"
-            value={query}
-            set={setQuery}
-            placeholder="BOS, NYK, Tatum..."
-          />
-        </View>
-      </Card>
-
-      {!!error && <Callout tone="miss">{error}</Callout>}
-
-      {selectedPlayer && (
-        <PlayerProfile
-          player={selectedPlayer}
-          teamLabel={selectedTeam?.TEAM_ABBREVIATION}
-          detail={detail}
-          loading={busy === "player"}
-          onPrefillProp={onPrefillProp}
-          onAskPlayer={handleAsk}
-        />
-      )}
-
-      {selectedTeam && view === "Teams" && (
-        <Card>
-          <View style={{ ...row, justifyContent: "space-between" }}>
-            <TeamLogo team={selectedTeam} />
-            <T style={{ flex: 1 }} display bold size={19} color={colors.textPrimary}>
-              {selectedTeam.TEAM_NAME} Roster
-            </T>
-            <T display bold tabular size={13} color={colors.accent}>
-              {selectedTeam.W}–{selectedTeam.L}
-              {selectedTeam.PTS !== "—" ? ` · ${selectedTeam.PTS} PPG` : ""}
-            </T>
-          </View>
-          {busy !== "roster" && <AvailabilityNote report={teamReport} />}
+            <ArrowLeft size={18} color={colors.textPrimary} />
+            <TeamLogo team={selectedTeam} size={28} />
+            <View style={{ flex: 1 }}>
+              <T display uppercase size={18} tabular>
+                {selectedTeam.TEAM_NAME} roster · {selectedTeam.W}–
+                {selectedTeam.L}
+                {selectedTeam.PTS !== "—" && " · " + selectedTeam.PTS + " PPG"}
+              </T>
+              {!teamReport && !busy && (
+                <T size={13} color={colors.textSecondary}>
+                  Availability unknown
+                </T>
+              )}
+            </View>
+          </Pressable>
+          {teamReport && <AvailabilityNote report={teamReport} />}
           {busy === "roster" && (
-            <Callout tone="push">Loading {season} roster stats…</Callout>
+            <Callout tone="push">Loading {season} roster…</Callout>
           )}
-          <View style={{ gap: 8 }}>
-            {rosterList.map((p) => {
-              const active = selectedPlayer?.PLAYER_ID === p.PLAYER_ID;
-              return (
-                <Pressable
+          {!!visiblePlayers.length && (
+            <View>
+              <RosterRow />
+              {visiblePlayers.map((p) => (
+                <RosterRow
                   key={p.PLAYER_ID}
-                  accessibilityRole="button"
+                  player={p}
+                  photo={<Headshot player={p} />}
+                  status={<PlayerStatus status={p.availability} />}
                   onPress={() => selectPlayer(p)}
-                  style={({ pressed }) => ({
-                    minHeight: 48,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    backgroundColor: active
-                      ? colors.accentMuted
-                      : colors.surfaceElevated,
-                    borderRadius: radii.tile,
-                    borderWidth: active ? 1.5 : 1,
-                    borderColor: active ? colors.accent : colors.borderSubtle,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    gap: 8,
-                    opacity: pressed ? 0.82 : 1,
-                  })}
-                >
-                  <Headshot player={p} />
-                  <View style={{ flex: 1 }}>
-                    <T
-                      display
-                      bold
-                      size={16}
-                      color={active ? colors.accent : colors.textPrimary}
-                    >
-                      {p.PLAYER_NAME}
-                    </T>
-                    <PlayerStatus status={p.availability} />
-                    <T size={11} tabular color={colors.textSecondary}>
-                      {p.NUM ? `#${p.NUM} · ` : ""}
-                      {p.POSITION || "NBA"} · {p.GP} GP · {p.MIN} MIN
-                    </T>
-                  </View>
-                  <T display bold tabular size={14} color={colors.accent}>
-                    {p.PTS}P · {p.REB}R · {p.AST}A
-                  </T>
-                  <ChevronRight
-                    size={16}
-                    color={active ? colors.accent : colors.textMuted}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
-        </Card>
+                />
+              ))}
+            </View>
+          )}
+        </>
       )}
-
       {view === "Upcoming" && (
         <Card>
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
               <Calendar size={16} color={colors.accent} />
               <T display bold size={18} color={colors.textPrimary}>
                 Upcoming Matches ({visibleGames.length})
@@ -450,12 +473,6 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
           </View>
           {busy === "loading" && games.length === 0 && (
             <Callout tone="push">Fetching upcoming NBA schedule…</Callout>
-          )}
-          {!busy && visibleGames.length === 0 && (
-            <Callout tone="warn">
-              No upcoming games found in this window. Switch to Teams to browse
-              all {season} rosters.
-            </Callout>
           )}
           <View style={{ gap: 10 }}>
             {visibleGames.map((g) => {
@@ -500,13 +517,25 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
                     <View style={{ flex: 1 }}>
                       <View style={{ ...row, flexWrap: "nowrap" }}>
                         <TeamLogo team={g.away} size={24} />
-                        <T style={{ flex: 1 }} display bold size={16} color={colors.textPrimary}>
+                        <T
+                          style={{ flex: 1 }}
+                          display
+                          bold
+                          size={16}
+                          color={colors.textPrimary}
+                        >
                           {g.away.name} ({g.away.wins}–{g.away.losses})
                         </T>
                       </View>
                       <View style={{ ...row, flexWrap: "nowrap" }}>
                         <TeamLogo team={g.home} size={24} />
-                        <T style={{ flex: 1 }} display bold size={16} color={colors.textPrimary}>
+                        <T
+                          style={{ flex: 1 }}
+                          display
+                          bold
+                          size={16}
+                          color={colors.textPrimary}
+                        >
                           at {g.home.name} ({g.home.wins}–{g.home.losses})
                         </T>
                       </View>
@@ -540,7 +569,7 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
                       letterSpacing={0.5}
                       color={colors.accent}
                     >
-                      Players & Winner Prediction →
+                      Matchup
                     </T>
                   </View>
                 </Pressable>
@@ -550,10 +579,11 @@ export default function Stats({ apiUrl, onPrefillProp, onAskPlayer }) {
         </Card>
       )}
 
-      {view === "Teams" && (
+      {!roster && view === "Teams" && (
         <Card>
           <T display bold size={18} color={colors.textPrimary}>
-            NBA Teams · {season} ({visibleTeams.length})
+            NBA Teams · {season} · {hosted ? "Hosted" : "Local"} (
+            {visibleTeams.length})
           </T>
           {busy === "loading" && teams.length === 0 && (
             <Callout tone="push">Fetching {season} NBA team averages…</Callout>

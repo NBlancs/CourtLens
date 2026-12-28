@@ -1,6 +1,8 @@
 import { Headshot, TeamLogo } from "./src/Media";
+import { EntrySheet } from "./src/EntrySheet";
 import React, { useState, useRef, useEffect } from "react";
 import {
+  Pressable,
   AppState,
   Image,
   Keyboard,
@@ -13,6 +15,8 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
+  ChevronDown,
+  ChevronUp,
   BarChart3,
   Download,
   ExternalLink,
@@ -108,166 +112,200 @@ const line = (p) =>
     : p.side + " " + p.line + " " + p.market;
 const label = (p) => p.player + " · " + line(p) + " @ " + p.odds.toFixed(2);
 
-function Pick({ p }) {
-  const { colors, statusStyles } = useTheme();
-  const isRanked = p.tier === "Ranked";
+function Pick({ p, expanded, toggle }) {
+  const { colors, logStyles } = useTheme();
+  const [details, show] = useState(false);
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+  const scoreColor = p.tier === "Ranked" ? colors.hitText : colors.warnText;
   return (
-    <Card variant={isRanked ? "ranked" : "default"}>
-      <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
-        <Headshot player={p.player} size={44} optional />
-        <View style={{ flex: 1, gap: 2 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <TeamLogo team={p.team} size={16} optional />
-            <T
-              display
-              bold
-              uppercase
-              size={12}
-              letterSpacing={0.6}
-              color={colors.accent}
-            >
-              {p.team} / {p.opponent} · {p.position}
+    <Card
+      style={{
+        padding: spacing.sm,
+        gap: spacing.sm,
+        backgroundColor:
+          expanded && p.tier === "Ranked" ? colors.hitBg : colors.surface,
+        borderColor:
+          expanded && p.tier === "Ranked"
+            ? colors.borderAccent
+            : colors.borderSubtle,
+        borderWidth: expanded && p.tier === "Ranked" ? 1.5 : 1,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={toggle}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          minHeight: 48,
+          paddingHorizontal: 4,
+          gap: 8,
+          opacity: pressed ? 0.82 : 1,
+        })}
+      >
+        <Headshot player={p.player} size={40} />
+        <View style={{ flex: 1 }}>
+          <View style={{ ...row, gap: 4 }}>
+            <T display uppercase size={18}>
+              {p.player}
             </T>
-            <TeamLogo team={p.opponent} size={16} optional />
+            <T display size={13} color={colors.textSecondary}>
+              {p.team} / {p.opponent}
+            </T>
           </View>
-          <T display bold size={22} lineHeight={26} color={colors.textPrimary}>
-            {p.player}
+          <T display uppercase tabular size={15}>
+            {line(p)} · {p.odds.toFixed(2)}
           </T>
         </View>
-        <Badge
-          label={`${p.score}/100`}
-          sublabel={p.tier}
-          tone={isRanked ? "hit" : "warn"}
-        />
-      </View>
-
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-          backgroundColor: colors.surfaceElevated,
-          borderRadius: radii.tile,
-          borderWidth: 1,
-          borderColor: colors.borderSubtle,
-          paddingHorizontal: 12,
-          paddingVertical: 10,
-        }}
-      >
-        <T display bold tabular size={16} color={colors.textPrimary}>
-          {line(p)}
+        <T display tabular weight="800" size={24} color={scoreColor}>
+          {p.score}/100
         </T>
-        <T display bold tabular size={17} color={colors.accent}>
-          {p.odds.toFixed(2)}
-        </T>
-      </View>
-
-      <View style={{ ...row, justifyContent: "space-between" }}>
-        <T
-          display
-          uppercase
-          weight="600"
-          size={11}
-          letterSpacing={0.8}
-          color={colors.textMuted}
+        <Chevron color={colors.textPrimary} size={16} />
+      </Pressable>
+      {expanded && (
+        <View
+          style={{
+            paddingHorizontal: 10,
+            paddingVertical: 8,
+            gap: 6,
+            borderRadius: radii.stripCell,
+            backgroundColor: colors.evidenceBg,
+            borderWidth: 1,
+            borderColor: colors.borderSubtle,
+          }}
         >
-          Last 7 · Oldest to latest
-        </T>
-        <T display bold tabular size={13} color={colors.textPrimary}>
-          {p.hits}/7 Hits
-        </T>
-      </View>
-
-      <View style={{ flexDirection: "row", gap: 4 }}>
-        {p.log.map((v, i) => {
-          const outcome = ["miss", "push", "hit"][p.results[i] + 1];
-          const text = ["Miss", "Push", "Hit"][p.results[i] + 1];
-          const preset = statusStyles[outcome];
-          return (
-            <View
-              key={i}
-              style={{
-                flex: 1,
-                backgroundColor: preset.backgroundColor,
-                borderColor: preset.borderColor,
-                borderWidth: 1,
-                borderRadius: radii.stripCell,
-                alignItems: "center",
-                paddingVertical: 7,
-                gap: 1,
-              }}
-            >
-              <T display bold tabular size={15} lineHeight={18} color={preset.color}>
-                {v}
-              </T>
-              <T
-                display
-                uppercase
-                weight="600"
-                size={10}
-                lineHeight={12}
-                letterSpacing={0.6}
-                color={preset.color}
-              >
-                {text}
-              </T>
-            </View>
-          );
-        })}
-      </View>
-
-      <T size={13} color={colors.textPrimary}>
-        <T display bold uppercase size={12} letterSpacing={0.5} color={colors.accent}>
-          {p.status}
-        </T>
-        {"  ·  "}
-        {p.notes}
-      </T>
-
-      <T size={13} tabular color={colors.textSecondary}>
-        {p.volume} {metric[p.market]} × {p.rate} ={" "}
-        {(p.volume * p.rate).toFixed(1)} {p.market}
-        {"\n"}DvP allowed · L7 {p.d7} / Season {p.season}
-      </T>
-
-      <View style={{ flexDirection: "row", gap: 6 }}>
-        {[
-          ["Form", p.form],
-          ["Lineup", p.lineup],
-          ["Volume", p.opportunity],
-          ["DvP", p.matchup],
-        ].map(([name, val]) => (
-          <View
-            key={name}
-            style={{
-              flex: 1,
-              backgroundColor: colors.surfaceElevated,
-              borderRadius: radii.stripCell,
-              borderWidth: 1,
-              borderColor: colors.borderSubtle,
-              alignItems: "center",
-              paddingVertical: 6,
-              paddingHorizontal: 4,
-            }}
-          >
-            <T
-              display
-              uppercase
-              weight="600"
-              size={10}
-              lineHeight={12}
-              letterSpacing={0.7}
-              color={colors.textMuted}
-            >
-              {name}
+          <View style={{ ...row, justifyContent: "space-between" }}>
+            <T display tabular uppercase size={15}>
+              {p.hits}/7 hits
             </T>
-            <T display bold tabular size={14} lineHeight={17} color={colors.accent}>
-              {val}
+            <T size={12} color={colors.textSecondary}>
+              Oldest first · {p.position}
             </T>
           </View>
-        ))}
-      </View>
+          <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+            {p.log.map((v, i) => {
+              const outcome = ["miss", "push", "hit"][p.results[i] + 1];
+              const preset = logStyles[outcome];
+              return (
+                <View
+                  key={i}
+                  style={{ flexGrow: 1, flexBasis: 32, alignItems: "stretch" }}
+                >
+                  <T
+                    display
+                    tabular
+                    size={17}
+                    color={preset.color}
+                    style={{
+                      textAlign: "center",
+                      borderRadius: radii.stripCell,
+                      overflow: "hidden",
+                      paddingVertical: 2,
+                      backgroundColor: preset.backgroundColor,
+                    }}
+                  >
+                    {v}
+                  </T>
+                  <T
+                    display
+                    uppercase
+                    size={11}
+                    color={
+                      outcome === "miss"
+                        ? colors.missText
+                        : colors.textSecondary
+                    }
+                    style={{ textAlign: "center" }}
+                  >
+                    {outcome}
+                  </T>
+                </View>
+              );
+            })}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: details }}
+            onPress={() => show(!details)}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <T display tabular size={15}>
+              {p.volume} {metric[p.market]} × {p.rate} ={" "}
+              {(p.volume * p.rate).toFixed(1)} {p.market}
+            </T>
+            <View style={{ ...row, justifyContent: "space-between" }}>
+              <T tabular size={13}>
+                DvP · L7 {p.d7} Season {p.season}
+              </T>
+              <T display color={colors.accent}>
+                {details ? "Hide evidence" : "Evidence"}
+              </T>
+            </View>
+          </Pressable>
+          {details && (
+            <>
+              <T>
+                {p.status} · {p.notes}
+              </T>
+              <T tabular color={colors.textSecondary}>
+                Form {p.form} · Lineup {p.lineup} · Volume {p.opportunity} · DvP{" "}
+                {p.matchup}
+              </T>
+            </>
+          )}
+        </View>
+      )}
     </Card>
+  );
+}
+
+function Picks({ b, emptySlate }) {
+  const { colors } = useTheme();
+  const [selected, select] = useState(undefined);
+  const picks = [...b.ranked, ...b.prelims];
+  const active =
+    selected === null
+      ? null
+      : (picks.find((p) => label(p) === selected) ?? picks[0]);
+  const render = (p) => (
+    <Pick
+      key={label(p)}
+      p={p}
+      expanded={p === active}
+      toggle={() => select(p === active ? null : label(p))}
+    />
+  );
+  return (
+    <>
+      <T display uppercase size={18}>
+        {b.ranked.length ? "Ranked Picks 80+" : "0 Ranked Picks"}
+      </T>
+      {b.ranked.length === 0 && (
+        <T color={colors.textSecondary}>
+          {emptySlate
+            ? "Your slate is empty. Add a prop or send seven games from Stats."
+            : b.all.some((p) => p.tier === "Hold")
+              ? "Review held entries for missing verification or uncertain availability."
+              : "No verified line reached 80. Review your lines before tip."}
+        </T>
+      )}
+      {b.ranked.map(render)}
+      {!!b.prelims.length && (
+        <T display uppercase size={18} style={{ marginTop: spacing.xs }}>
+          Prelims 70–79
+        </T>
+      )}
+      {b.prelims.map(render)}
+      <View style={{ ...row, justifyContent: "space-between" }}>
+        <T display uppercase size={13} color={colors.textSecondary}>
+          Experimental scores
+        </T>
+        <T size={13} color={colors.textSecondary}>
+          Bet at your own risk.
+        </T>
+      </View>
+    </>
   );
 }
 
@@ -304,7 +342,12 @@ function SlipBlock({ heading, items, fallback }) {
             >
               <Headshot player={item.player} size={24} optional />
               <TeamLogo team={item.team} size={16} optional />
-              <T size={14} tabular color={colors.textPrimary} style={{ flex: 1 }}>
+              <T
+                size={14}
+                tabular
+                color={colors.textPrimary}
+                style={{ flex: 1 }}
+              >
                 {label(item)}
               </T>
             </View>
@@ -338,7 +381,9 @@ function Slip({ b }) {
         heading={
           "2-leg parlay" +
           (b.pair.length
-            ? " · " + (b.pair[0].odds * b.pair[1].odds).toFixed(2) + " estimated"
+            ? " · " +
+              (b.pair[0].odds * b.pair[1].odds).toFixed(2) +
+              " estimated"
             : "")
         }
         items={b.pair}
@@ -361,7 +406,7 @@ function useUpdateState(service = appUpdater) {
   return state;
 }
 
-function Update({ state, onOpen }) {
+function Update({ state, onOpen, sheetOpen }) {
   const { colors } = useTheme();
   const { phase, version, title, size, percent, message, releaseUrl } = state;
   const attention =
@@ -386,8 +431,17 @@ function Update({ state, onOpen }) {
 
   return (
     <Card variant={attention ? "ranked" : "default"}>
-      <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+      <View
+        style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            flex: 1,
+          }}
+        >
           <Image
             source={appIcon}
             resizeMode="contain"
@@ -411,7 +465,13 @@ function Update({ state, onOpen }) {
         {!!version && phase !== "idle" && (
           <Badge
             label={`v${version}`}
-            sublabel={attention ? "Update" : phase === "up-to-date" ? "Latest" : undefined}
+            sublabel={
+              attention
+                ? "Update"
+                : phase === "up-to-date"
+                  ? "Latest"
+                  : undefined
+            }
             tone={attention ? "hit" : "push"}
             style={{ paddingVertical: 4 }}
           />
@@ -464,7 +524,7 @@ function Update({ state, onOpen }) {
           CourtLens v{version} is verified and ready to install.
         </Callout>
       )}
-      {phase === "error" && (
+      {phase === "error" && !sheetOpen && (
         <Callout tone="miss">{message || "Update check failed."}</Callout>
       )}
 
@@ -524,8 +584,7 @@ export default function App() {
   const [rows, change] = useState(stored.date === today() ? stored.rows : []),
     [bans, ban] = useState(stored.bans || []);
   const [name, type] = useState(""),
-    [draft, edit] = useState(empty),
-    [error, fail] = useState(""),
+    [draft, edit] = useState(null),
     [day, date] = useState(today);
   const [storageError, warn] = useState(stored.failed);
   const defaultApiUrl = (process.env.EXPO_PUBLIC_API_URL || "").trim();
@@ -629,14 +688,17 @@ export default function App() {
       if (day !== today()) {
         date(today());
         change([]);
-        edit(empty);
+        edit(null);
       }
     }, 30000);
     return () => clearInterval(id);
   }, [day]);
 
   useEffect(() => {
-    if (!stored.failed && (!demo || bans.length || stored.date || apiUrl || mode !== stored.mode))
+    if (
+      !stored.failed &&
+      (!demo || bans.length || stored.date || apiUrl || mode !== stored.mode)
+    )
       try {
         save(JSON.stringify({ rows, bans, date: demo ? stored.date : day, apiUrl, mode }));
         warn(false);
@@ -652,666 +714,547 @@ export default function App() {
 
   const b = board(demo ? sample : rows, bans);
 
-  function set(k, v) {
-    edit({ ...draft, [k]: v, verified: k === "verified" ? v : false });
-    fail("");
-  }
-
-  function field(k, title, placeholder, num = false) {
-    return (
-      <Field
-        label={title}
-        value={draft[k]}
-        set={(v) => set(k, v)}
-        placeholder={placeholder}
-        keyboardType={num ? "decimal-pad" : "default"}
-      />
+  const [profiles, setProfiles] = useState({});
+  const offsets = useRef({ Stats: [], Game: [] });
+  const scrollY = useRef(0);
+  function navigateDetail(action) {
+    const history = offsets.current[tab];
+    let y = 0;
+    if (action === "back") y = history.pop() || 0;
+    else history.push(scrollY.current);
+    setProfiles((prev) => ({ ...prev, [tab]: action === "profile" }));
+    requestAnimationFrame(() =>
+      scroll.current?.scrollTo({ y, animated: false }),
     );
   }
 
-  function add() {
+  function add(draft) {
     const p = { ...draft, log: parseLog(draft.games) };
     for (const k of ["volume", "rate", "d7", "season", "line", "odds"])
       p[k] = Number(p[k]);
-    if (bans.some((n) => key(n) === key(p.player)))
-      return fail("Player is on your ban list.");
-    if (!grade(p))
-      return fail(
-        "Check every field. Enter seven whole stats, positive metrics and decimal odds above 1.",
-      );
+    if (bans.some((n) => key(n) === key(p.player)) || !grade(p)) return;
     const same = (x) =>
       key(x.player) === key(p.player) &&
       x.market === p.market &&
       x.side === p.side &&
       x.line === p.line;
     change([...rows.filter((x) => !same(x)), p]);
-    edit(empty);
+    edit(null);
     preview(false);
     go("Board");
   }
 
   return (
     <ThemeContext.Provider value={themes[mode]}>
-    <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <StatusBar barStyle={mode === "Light" ? "dark-content" : "light-content"} backgroundColor={colors.canvas} />
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-          <View
-            style={{
-              width: "100%",
-              maxWidth: 620,
-              alignSelf: "center",
-              flex: 1,
-            }}
-          >
+      <SafeAreaProvider>
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
+          <StatusBar
+            barStyle={mode === "Light" ? "dark-content" : "light-content"}
+            backgroundColor={colors.canvas}
+          />
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
             <View
               style={{
-                ...row,
-                flexWrap: "nowrap",
-                paddingHorizontal: spacing.lg,
-                paddingVertical: spacing.md,
+                width: "100%",
+                maxWidth: 620,
+                alignSelf: "center",
+                flex: 1,
               }}
             >
-              <View
-                style={{
-                  backgroundColor: colors.surface,
-                  borderColor: colors.borderAccent,
-                  borderWidth: 1,
-                  borderRadius: 11,
-                  padding: 4,
-                }}
-              >
-                <Image
-                  source={logo}
-                  accessible={false}
-                  resizeMode="contain"
-                  fadeDuration={0}
-                  style={{ width: 28, height: 28 }}
-                />
-              </View>
-              <T
-                display
-                uppercase
-                weight="800"
-                size={24}
-                letterSpacing={0.6}
-                color={colors.textPrimary}
-                style={{ flex: 1 }}
-              >
-                CourtLens
-              </T>
-              <Button
-                primary
-                pill
-                icon={Plus}
-                onPress={() => {
-                  edit(empty);
-                  fail("");
-                  go("Entry");
-                }}
-              >
-                Add prop
-              </Button>
-            </View>
-
-            <ScrollView
-              ref={scroll}
-              keyboardShouldPersistTaps="handled"
-              style={{ display: tab === "Chat" ? "none" : "flex", flex: 1 }}
-              contentContainerStyle={{
-                padding: spacing.lg,
-                gap: spacing.cardGap,
-                paddingBottom: keyboardVisible ? spacing.lg : spacing.scrollBottom,
-              }}
-            >
-              {storageError && (
-                <Callout tone="warn">
-                  Storage unavailable. Changes may be lost.
-                </Callout>
-              )}
-
-              {tab === "Board" && (
-                <>
-                  <Choice
-                    variant="segmented"
-                    items={["My slate", "Example"]}
-                    value={demo ? "Example" : "My slate"}
-                    set={(v) => preview(v === "Example")}
+              {!profiles[tab] && !(keyboardVisible && tab === "Chat") && (
+                <View
+                  style={{
+                    ...row,
+                    flexWrap: "nowrap",
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.xs,
+                  }}
+                >
+                  <Image
+                    source={logo}
+                    accessible={false}
+                    resizeMode="contain"
+                    fadeDuration={0}
+                    style={{ width: 32, height: 32 }}
                   />
-
-                  <Card variant="hero">
-                    <T
-                      display
-                      bold
-                      uppercase
-                      size={12}
-                      letterSpacing={1}
-                      color={colors.accent}
-                    >
-                      {demo
-                        ? "Example  /  Fictional Data"
-                        : day.toUpperCase() + "  /  Manual"}
-                    </T>
-                    <T display bold size={22} color={colors.textPrimary}>
-                      Research Scoreboard
-                    </T>
-                    <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                      {[
-                        [b.ranked.length, "Ranked Picks", colors.accent],
-                        [b.prelims.length, "Prelims", colors.warnText],
-                        [b.all.length, "Reviewed", colors.textPrimary],
-                      ].map(([n, s, accentColor]) => (
-                        <View
-                          key={s}
-                          style={{
-                            flex: 1,
-                            backgroundColor: colors.surfaceElevated,
-                            borderRadius: radii.tile,
-                            borderWidth: 1,
-                            borderColor: colors.borderSubtle,
-                            paddingVertical: 10,
-                            paddingHorizontal: 10,
-                            gap: 2,
-                          }}
-                        >
-                          <T
-                            display
-                            weight="800"
-                            tabular
-                            size={34}
-                            lineHeight={38}
-                            color={accentColor}
-                          >
-                            {n}
-                          </T>
-                          <T
-                            display
-                            uppercase
-                            weight="600"
-                            size={11}
-                            letterSpacing={0.7}
-                            color={colors.textSecondary}
-                          >
-                            {s}
-                          </T>
-                        </View>
-                      ))}
-                    </View>
-                  </Card>
-
-                  {!!b.teammates.length && (
-                    <Callout tone="warn">
-                      Shared minutes and usage risk ·{" "}
-                      {Array.from(
-                        new Set(b.teammates.map((x) => x.player)),
-                      ).join(", ")}
-                      . Review returns before combining plays.
-                    </Callout>
-                  )}
-
                   <T
                     display
-                    bold
                     uppercase
-                    size={18}
-                    letterSpacing={0.5}
-                    color={colors.textPrimary}
+                    weight="800"
+                    size={24}
+                    letterSpacing={0.6}
+                    style={{ flex: 1 }}
                   >
-                    {b.ranked.length} Ranked Picks
+                    CourtLens
                   </T>
+                  <Button primary icon={Plus} onPress={() => edit(empty)}>
+                    Add prop
+                  </Button>
+                </View>
+              )}
 
-                  {!b.ranked.length && (
-                    <Card>
-                      <T color={colors.textSecondary}>
-                        No verified line reached 80. Add a prop or compare a
-                        lower milestone.
-                      </T>
-                    </Card>
-                  )}
+              <ScrollView
+                ref={scroll}
+                onScroll={(e) => {
+                  scrollY.current = e.nativeEvent.contentOffset.y;
+                }}
+                scrollEventThrottle={32}
+                keyboardShouldPersistTaps="handled"
+                style={{ display: tab === "Chat" ? "none" : "flex", flex: 1 }}
+                contentContainerStyle={{
+                  padding: spacing.md,
+                  paddingTop: spacing.xs,
+                  gap: tab === "Board" ? 6 : spacing.md,
+                  paddingBottom: spacing.xxl,
+                }}
+              >
+                {storageError && (
+                  <Callout tone="warn">
+                    Storage unavailable. Changes may be lost.
+                  </Callout>
+                )}
 
-                  {b.ranked.map((p, i) => (
-                    <Pick key={i} p={p} />
-                  ))}
+                {tab === "Board" && (
+                  <>
+                    <Choice
+                      variant="segmented"
+                      items={["My slate", "Example"]}
+                      value={demo ? "Example" : "My slate"}
+                      set={(v) => preview(v === "Example")}
+                    />
 
-                  {!!b.prelims.length && (
                     <T
-                      display
-                      bold
-                      uppercase
-                      size={18}
-                      letterSpacing={0.5}
-                      color={colors.warnText}
+                      size={12}
+                      color={colors.textSecondary}
+                      style={{ textAlign: "center" }}
                     >
-                      Prelims · 70–79
+                      {demo ? "Fictional data" : day + " · Manual"}
                     </T>
-                  )}
-
-                  {b.prelims.map((p, i) => (
-                    <Pick key={i} p={p} />
-                  ))}
-
-                  <Slip b={b} />
-
-                  {!demo && rows.length > 0 && (
-                    <Card>
-                      <T display bold size={18} color={colors.textPrimary}>
-                        Manage slate
+                    <Card style={{ gap: 4, paddingVertical: 8 }}>
+                      <T display uppercase size={18}>
+                        Research Scoreboard
                       </T>
-                      {rows.map((p, i) => (
-                        <View
-                          key={i}
-                          style={{
-                            gap: spacing.sm,
-                            backgroundColor: colors.surfaceElevated,
-                            borderRadius: radii.tile,
-                            borderWidth: 1,
-                            borderColor: colors.borderSubtle,
-                            padding: 12,
-                          }}
-                        >
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                            <Headshot player={p.player} size={30} optional />
-                            <TeamLogo team={p.team} size={18} optional />
-                            <T size={14} tabular color={colors.textPrimary} style={{ flex: 1 }}>
-                              {label(p)} ·{" "}
-                              <T
-                                display
-                                bold
-                                uppercase
-                                size={12}
-                                color={
-                                  bans.some((n) => key(n) === key(p.player))
-                                    ? colors.missText
-                                    : colors.accent
-                                }
-                              >
-                                {bans.some((n) => key(n) === key(p.player))
-                                  ? "Banned"
-                                  : grade(p).tier}
-                              </T>
+                      <View style={{ flexDirection: "row" }}>
+                        {[
+                          [b.ranked.length, "Ranked"],
+                          [b.prelims.length, "Prelim"],
+                          [b.all.length, "Reviewed"],
+                        ].map(([n, title], i) => (
+                          <View
+                            key={title}
+                            style={{
+                              flex: 1,
+                              alignItems: "center",
+                              borderLeftWidth: i ? 1 : 0,
+                              borderColor: colors.borderSubtle,
+                            }}
+                          >
+                            <T tabular display weight="800" size={28}>
+                              {n}
+                            </T>
+                            <T
+                              display
+                              uppercase
+                              size={13}
+                              color={colors.textSecondary}
+                            >
+                              {title}
                             </T>
                           </View>
-                          <View style={row}>
-                            <Button
-                              onPress={() => {
-                                edit({ ...p, verified: false });
-                                fail("");
-                                go("Entry");
-                              }}
-                            >
-                              Review / alternate
-                            </Button>
-                            <Button
-                              destructive
-                              onPress={() =>
-                                change(rows.filter((_, j) => j !== i))
-                              }
-                            >
-                              Remove
-                            </Button>
-                          </View>
-                        </View>
-                      ))}
+                        ))}
+                      </View>
                     </Card>
-                  )}
-                </>
-              )}
 
-              {tab === "Entry" && (
-                <Card>
-                  <T display bold size={22} color={colors.textPrimary}>
-                    Research a line
-                  </T>
-                  <T color={colors.textSecondary}>
-                    Use today’s verified numbers. A different line creates a
-                    separate candidate.
-                  </T>
-                  <View style={row}>
-                    {field("player", "Player")}
-                    {field("position", "Position", "PG")}
-                  </View>
-                  <View style={row}>
-                    {field("team", "Team", "BOS")}
-                    {field("opponent", "Opponent", "NYK")}
-                  </View>
-                  {(draft.player.trim() ||
-                    draft.team.trim() ||
-                    draft.opponent.trim()) && (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      <Headshot player={draft.player} size={34} optional />
-                      <TeamLogo team={draft.team} size={22} optional />
-                      <TeamLogo team={draft.opponent} size={22} optional />
-                    </View>
-                  )}
-                  <Choice
-                    items={["PTS", "REB", "AST"]}
-                    value={draft.market}
-                    set={(v) => set("market", v)}
-                  />
-                  <Choice
-                    items={["Over", "Under", "At least"]}
-                    value={draft.side}
-                    set={(v) => set("side", v)}
-                  />
-                  <View style={row}>
-                    {field("line", "Line", "21.5", true)}
-                    {field("odds", "Decimal odds", "1.70", true)}
-                  </View>
-                  <View style={row}>
-                    {field(
-                      "games",
-                      "Last seven • oldest first",
-                      "21, 25, 18, 27, 26, 24, 22",
-                    )}
-                  </View>
-                  <View style={row}>
-                    {field(
-                      "volume",
-                      "L7 avg " + metric[draft.market],
-                      null,
-                      true,
-                    )}
-                    {field(
-                      "rate",
-                      draft.market + " per opportunity",
-                      null,
-                      true,
-                    )}
-                  </View>
-                  <T
-                    display
-                    bold
-                    uppercase
-                    size={12}
-                    letterSpacing={0.6}
-                    color={colors.textSecondary}
-                  >
-                    Opponent allowance for this position
-                  </T>
-                  <View style={row}>
-                    {field("d7", "Last 7", null, true)}
-                    {field("season", "Season", null, true)}
-                  </View>
-                  <T display bold size={16} color={colors.textPrimary}>
-                    Lineup impact
-                  </T>
-                  <T size={13} color={colors.textSecondary}>
-                    Use Boost only for a verified advantage for this side.
-                    Uncertain or restricted players stay on hold.
-                  </T>
-                  <Choice
-                    items={["Unknown", "Active", "Boost", "Returning", "Out"]}
-                    value={draft.status}
-                    set={(v) => set("status", v)}
-                  />
-                  <View style={row}>
-                    {field(
-                      "notes",
-                      "Both lineups, key absences, limits, source & time",
-                    )}
-                  </View>
-                  <Button
-                    active={draft.verified}
-                    onPress={() => set("verified", !draft.verified)}
-                  >
-                    {draft.verified
-                      ? "✓ Verified"
-                      : "Confirm both lineups, reports & odds"}
-                  </Button>
-                  {!!error && <Callout tone="miss">{error}</Callout>}
-                  <Button primary pill onPress={add}>
-                    Save to my slate
-                  </Button>
-                </Card>
-              )}
-
-              <View
-                style={{
-                  display: tab === "Stats" ? "flex" : "none",
-                  gap: spacing.cardGap,
-                }}
-              >
-                <Stats
-                  apiUrl={apiUrl}
-                  onPrefillProp={(prefill) => {
-                    edit({ ...empty, ...prefill, verified: false });
-                    fail("");
-                    go("Entry");
-                  }}
-                  onAskPlayer={(ctx) => {
-                    setChatContext(ctx);
-                    go("Chat");
-                  }}
-                />
-              </View>
-
-              <View
-                style={{
-                  display: tab === "Game" ? "flex" : "none",
-                  gap: spacing.cardGap,
-                }}
-              >
-                <Game
-                  apiUrl={apiUrl}
-                  onAskPlayer={(ctx) => {
-                    setChatContext(ctx);
-                    go("Chat");
-                  }}
-                />
-              </View>
-
-              {tab === "Settings" && (
-                <>
-                  <Card>
-                    <T display bold size={20}>Appearance</T>
-                    <Choice items={["Dark", "Light"]} value={mode} set={setMode} variant="segmented" />
-                  </Card>
-                  <Card>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Server size={18} color={colors.accent} strokeWidth={2.2} />
-                      <T display bold size={20} color={colors.textPrimary}>
-                        Backend Server
-                      </T>
-                    </View>
-                    <T size={13} color={colors.textSecondary}>
-                      Active: {apiBase(apiUrl)}. Leave blank to use the local
-                      bridge, or paste your Vercel HTTPS URL.
-                    </T>
-                    <Field
-                      label="HTTPS API Origin (Optional)"
-                      value={apiDraft}
-                      set={(v) => {
-                        setApiDraft(v);
-                        setApiNotice("");
-                      }}
-                      autoCapitalize="none"
-                      placeholder="https://your-backend.vercel.app"
-                    />
-                    {!!apiNotice && (
-                      <Callout
-                        tone={apiNotice.startsWith("Saved") ? "hit" : "miss"}
-                      >
-                        {apiNotice}
+                    {!!b.teammates.length && (
+                      <Callout tone="warn">
+                        Shared minutes and usage risk ·{" "}
+                        {Array.from(
+                          new Set(b.teammates.map((x) => x.player)),
+                        ).join(", ")}
+                        . Review returns before combining plays.
                       </Callout>
                     )}
-                    <View style={row}>
-                      <Button
-                        primary
-                        pill
-                        onPress={() => {
-                          try {
-                            const cleaned = apiBase(apiDraft);
-                            const next = apiDraft.trim() ? cleaned : "";
-                            setApiUrl(next);
-                            setApiDraft(next);
-                            setApiNotice(`Saved: ${cleaned}`);
-                          } catch (e) {
-                            setApiNotice(e.message);
-                          }
-                        }}
-                      >
-                        Save URL
-                      </Button>
-                      <Button
-                        pill
-                        onPress={() => {
-                          setApiUrl("");
-                          setApiDraft("");
-                          setApiNotice("Saved: http://127.0.0.1:8765");
-                        }}
-                      >
-                        Use Local
-                      </Button>
-                    </View>
-                  </Card>
 
-                  <Card>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <ShieldBan size={18} color={colors.accent} strokeWidth={2.2} />
-                      <T display bold size={20} color={colors.textPrimary}>
-                        Ban list
+                    <Picks
+                      key={String(demo)}
+                      b={b}
+                      emptySlate={!demo && !rows.length}
+                    />
+                    <Slip b={b} />
+
+                    {!demo && rows.length > 0 && (
+                      <Card>
+                        <T display bold size={18} color={colors.textPrimary}>
+                          Manage slate
+                        </T>
+                        {rows.map((p, i) => (
+                          <View
+                            key={i}
+                            style={{
+                              gap: spacing.sm,
+                              backgroundColor: colors.surfaceElevated,
+                              borderRadius: radii.tile,
+                              borderWidth: 1,
+                              borderColor: colors.borderSubtle,
+                              padding: 12,
+                            }}
+                          >
+                            <View
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 8,
+                              }}
+                            >
+                              <Headshot player={p.player} size={30} optional />
+                              <TeamLogo team={p.team} size={18} optional />
+                              <T
+                                size={14}
+                                tabular
+                                color={colors.textPrimary}
+                                style={{ flex: 1 }}
+                              >
+                                {label(p)} ·{" "}
+                                <T
+                                  display
+                                  bold
+                                  uppercase
+                                  size={12}
+                                  color={
+                                    bans.some((n) => key(n) === key(p.player))
+                                      ? colors.missText
+                                      : colors.accent
+                                  }
+                                >
+                                  {bans.some((n) => key(n) === key(p.player))
+                                    ? "Banned"
+                                    : grade(p).tier}
+                                </T>
+                              </T>
+                            </View>
+                            <View style={row}>
+                              <Button
+                                onPress={() => {
+                                  edit({ ...p, verified: false });
+                                }}
+                              >
+                                Review / alternate
+                              </Button>
+                              <Button
+                                destructive
+                                onPress={() =>
+                                  change(rows.filter((_, j) => j !== i))
+                                }
+                              >
+                                Remove
+                              </Button>
+                            </View>
+                          </View>
+                        ))}
+                      </Card>
+                    )}
+                  </>
+                )}
+
+                <View
+                  style={{
+                    display: tab === "Stats" ? "flex" : "none",
+                    gap: spacing.cardGap,
+                  }}
+                >
+                  <Stats
+                    onDepth={navigateDetail}
+                    apiUrl={apiUrl}
+                    onPrefillProp={(prefill) => {
+                      edit({ ...empty, ...prefill, verified: false });
+                    }}
+                    onAskPlayer={(ctx) => {
+                      setChatContext(ctx);
+                      go("Chat");
+                    }}
+                  />
+                </View>
+
+                <View
+                  style={{
+                    display: tab === "Game" ? "flex" : "none",
+                    gap: spacing.cardGap,
+                  }}
+                >
+                  <Game
+                    onDepth={navigateDetail}
+                    apiUrl={apiUrl}
+                    onAskPlayer={(ctx) => {
+                      setChatContext(ctx);
+                      go("Chat");
+                    }}
+                  />
+                </View>
+
+                {tab === "Settings" && (
+                  <>
+                    <Card>
+                      <T display bold size={20}>
+                        Appearance
                       </T>
-                    </View>
-                    <View style={{ ...row, alignItems: "flex-end" }}>
-                      <Field value={name} set={type} label="Player name" />
-                      <Button
-                        primary
-                        pill
-                        icon={ShieldBan}
-                        onPress={() => {
-                          if (
-                            key(name) &&
-                            !bans.some((n) => key(n) === key(name))
-                          )
-                            ban([...bans, name.trim()]);
-                          type("");
-                        }}
-                      >
-                        Exclude
-                      </Button>
-                    </View>
-                    {bans.map((n) => (
+                      <Choice
+                        items={["Dark", "Light"]}
+                        value={mode}
+                        set={setMode}
+                        variant="segmented"
+                      />
+                    </Card>
+                    <Card>
                       <View
-                        key={n}
                         style={{
                           flexDirection: "row",
                           alignItems: "center",
                           gap: 8,
                         }}
                       >
-                        <Headshot player={n} size={28} optional />
-                        <Button
-                          icon={RotateCcw}
-                          destructive
-                          style={{ flex: 1 }}
-                          onPress={() => ban(bans.filter((x) => x !== n))}
-                        >
-                          Restore {n}
-                        </Button>
+                        <Server
+                          size={18}
+                          color={colors.accent}
+                          strokeWidth={2.2}
+                        />
+                        <T display bold size={20} color={colors.textPrimary}>
+                          Backend Server
+                        </T>
                       </View>
-                    ))}
-                  </Card>
-
-                  <Update state={updateState} onOpen={openUpdateSheet} />
-
-                  <Card>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <SlidersHorizontal size={18} color={colors.accent} strokeWidth={2.2} />
-                      <T display bold size={18} color={colors.textPrimary}>
-                        Research model
+                      <T size={13} color={colors.textSecondary}>
+                        {apiDraft === apiUrl
+                          ? "Leave blank for the local bridge."
+                          : "Saved server · " + apiBase(apiUrl)}
                       </T>
-                    </View>
-                    <View style={{ flexDirection: "row", gap: 6 }}>
-                      {[
-                        ["Form", "45"],
-                        ["Lineup", "20"],
-                        ["Volume", "20"],
-                        ["DvP", "15"],
-                      ].map(([labelText, pts]) => (
-                        <View
-                          key={labelText}
-                          style={{
-                            flex: 1,
-                            backgroundColor: colors.surfaceElevated,
-                            borderRadius: radii.tile,
-                            borderWidth: 1,
-                            borderColor: colors.borderSubtle,
-                            alignItems: "center",
-                            paddingVertical: 8,
+                      <Field
+                        full
+                        label="HTTPS API Origin (Optional)"
+                        value={apiDraft}
+                        set={(v) => {
+                          setApiDraft(v);
+                          setApiNotice("");
+                        }}
+                        autoCapitalize="none"
+                        placeholder="https://your-backend.vercel.app"
+                      />
+                      {!!apiNotice && (
+                        <Callout
+                          tone={apiNotice.startsWith("Saved") ? "hit" : "miss"}
+                        >
+                          {apiNotice}
+                        </Callout>
+                      )}
+                      <View style={row}>
+                        <Button
+                          primary
+                          pill
+                          onPress={() => {
+                            try {
+                              const cleaned = apiBase(apiDraft);
+                              const next = apiDraft.trim() ? cleaned : "";
+                              setApiUrl(next);
+                              setApiDraft(next);
+                              setApiNotice(`Saved: ${cleaned}`);
+                            } catch (e) {
+                              setApiNotice(e.message);
+                            }
                           }}
                         >
-                          <T display bold tabular size={18} color={colors.accent}>
-                            {pts}
-                          </T>
-                          <T
-                            display
-                            uppercase
-                            weight="600"
-                            size={10}
-                            letterSpacing={0.6}
-                            color={colors.textMuted}
+                          Save URL
+                        </Button>
+                        <Button
+                          pill
+                          onPress={() => {
+                            setApiUrl("");
+                            setApiDraft("");
+                            setApiNotice("Saved: http://127.0.0.1:8765");
+                          }}
+                        >
+                          Use Local
+                        </Button>
+                      </View>
+                    </Card>
+
+                    <Card>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <ShieldBan
+                          size={18}
+                          color={colors.accent}
+                          strokeWidth={2.2}
+                        />
+                        <T display bold size={20} color={colors.textPrimary}>
+                          Ban list
+                        </T>
+                      </View>
+                      <View style={{ ...row, alignItems: "flex-end" }}>
+                        <Field value={name} set={type} label="Player name" />
+                        <Button
+                          primary
+                          pill
+                          icon={ShieldBan}
+                          onPress={() => {
+                            if (
+                              key(name) &&
+                              !bans.some((n) => key(n) === key(name))
+                            )
+                              ban([...bans, name.trim()]);
+                            type("");
+                          }}
+                        >
+                          Exclude
+                        </Button>
+                      </View>
+                      {bans.map((n) => (
+                        <View
+                          key={n}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 8,
+                          }}
+                        >
+                          <Headshot player={n} size={28} optional />
+                          <Button
+                            icon={RotateCcw}
+                            destructive
+                            style={{ flex: 1 }}
+                            onPress={() => ban(bans.filter((x) => x !== n))}
                           >
-                            {labelText}
-                          </T>
+                            Restore {n}
+                          </Button>
                         </View>
                       ))}
-                    </View>
-                    <T size={13} color={colors.textSecondary}>
-                      Scores measure research criteria, not win probability.
-                      Recheck lines before tip. Manual slates reset at local
-                      midnight.
-                    </T>
-                  </Card>
-                </>
-              )}
-            </ScrollView>
+                    </Card>
 
-            <View
-              style={{
-                display: tab === "Chat" ? "flex" : "none",
-                flex: 1,
-              }}
-            >
-              <Chat
-                apiUrl={apiUrl}
-                context={chatContext}
-                onClearContext={() => setChatContext(null)}
+                    <Update
+                      sheetOpen={!!updateSheet}
+                      state={updateState}
+                      onOpen={openUpdateSheet}
+                    />
+
+                    <Card>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
+                        <SlidersHorizontal
+                          size={18}
+                          color={colors.accent}
+                          strokeWidth={2.2}
+                        />
+                        <T display bold size={18} color={colors.textPrimary}>
+                          Research model
+                        </T>
+                      </View>
+                      <View style={{ flexDirection: "row", gap: 6 }}>
+                        {[
+                          ["Form", "45"],
+                          ["Lineup", "20"],
+                          ["Volume", "20"],
+                          ["DvP", "15"],
+                        ].map(([labelText, pts]) => (
+                          <View
+                            key={labelText}
+                            style={{
+                              flex: 1,
+                              backgroundColor: colors.surfaceElevated,
+                              borderRadius: radii.tile,
+                              borderWidth: 1,
+                              borderColor: colors.borderSubtle,
+                              alignItems: "center",
+                              paddingVertical: 8,
+                            }}
+                          >
+                            <T
+                              display
+                              bold
+                              tabular
+                              size={18}
+                              color={colors.accent}
+                            >
+                              {pts}
+                            </T>
+                            <T
+                              display
+                              uppercase
+                              weight="600"
+                              size={10}
+                              letterSpacing={0.6}
+                              color={colors.textMuted}
+                            >
+                              {labelText}
+                            </T>
+                          </View>
+                        ))}
+                      </View>
+                      <T size={13} color={colors.textSecondary}>
+                        Scores measure research criteria, not win probability.
+                        Recheck lines before tip. Manual slates reset at local
+                        midnight.
+                      </T>
+                    </Card>
+                  </>
+                )}
+              </ScrollView>
+
+              <View
+                style={{
+                  display: tab === "Chat" ? "flex" : "none",
+                  flex: 1,
+                }}
+              >
+                <Chat
+                  apiUrl={apiUrl}
+                  context={chatContext}
+                  onClearContext={() => setChatContext(null)}
+                />
+              </View>
+
+              {!keyboardVisible && (
+                <NavDock
+                  items={["Board", "Stats", "Game", "Chat", "Settings"]}
+                  value={tab}
+                  onChange={go}
+                  icons={{
+                    Board: LayoutDashboard,
+                    Stats: BarChart3,
+                    Game: Swords,
+                    Chat: MessageSquare,
+                    Settings: Settings,
+                  }}
+                />
+              )}
+
+              {draft && (
+                <EntrySheet
+                  initial={draft}
+                  bans={bans}
+                  onSave={add}
+                  onClose={() => edit(null)}
+                  keyboardVisible={keyboardVisible}
+                />
+              )}
+              <UpdateSheet
+                visible={!!updateSheet}
+                sheet={updateSheet}
+                service={appUpdater}
+                state={updateState}
+                onClose={closeUpdateSheet}
+                onApplying={onApplyingUpdate}
               />
             </View>
-
-            {!keyboardVisible && (
-              <NavDock
-                items={["Board", "Stats", "Game", "Chat", "Settings"]}
-                value={tab}
-                onChange={go}
-                icons={{
-                  Board: LayoutDashboard,
-                  Stats: BarChart3,
-                  Game: Swords,
-                  Chat: MessageSquare,
-                  Settings: Settings,
-                }}
-              />
-            )}
-
-            <UpdateSheet
-              visible={!!updateSheet}
-              sheet={updateSheet}
-              service={appUpdater}
-              state={updateState}
-              onClose={closeUpdateSheet}
-              onApplying={onApplyingUpdate}
-            />
-          </View>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </SafeAreaProvider>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </SafeAreaProvider>
     </ThemeContext.Provider>
   );
 }

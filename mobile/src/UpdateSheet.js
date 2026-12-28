@@ -244,7 +244,9 @@ export function UpdateSheet({
     void service.download();
   };
 
-  const versionTag = state.version ? `CourtLens v${state.version}` : "CourtLens";
+  const versionTag = state.version
+    ? `CourtLens v${state.version}`
+    : "CourtLens";
   let badge = "Updates";
   let heading = "Checking for updates…";
   let subtitle = null;
@@ -296,7 +298,13 @@ export function UpdateSheet({
         heading = state.version
           ? `${versionTag} did not finish`
           : "Could not check for updates";
-        body = <Callout tone="miss">{state.message}</Callout>;
+        body = (
+          <Callout tone="miss">
+            {state.message === "Failed to fetch"
+              ? "Check your connection and try again."
+              : state.message}
+          </Callout>
+        );
         primary = {
           label: "Try again",
           icon: RefreshCw,
@@ -431,7 +439,8 @@ export function UpdateSheet({
   }
 
   const inlineNotice =
-    notice || (sheet.mode === "update" && state.phase !== "error" ? state.message : "");
+    notice ||
+    (sheet.mode === "update" && state.phase !== "error" ? state.message : "");
 
   return (
     <Modal
@@ -453,14 +462,15 @@ export function UpdateSheet({
           right: 0,
           bottom: 0,
           left: 0,
-          backgroundColor: "rgba(10, 12, 9, 0.78)",
+          backgroundColor: colors.scrim,
         }}
       />
       <View
         style={{
           position: "absolute",
-          left: 0,
-          right: 0,
+          alignSelf: "center",
+          width: "100%",
+          maxWidth: 620,
           bottom: 0,
           backgroundColor: colors.surface,
           borderTopLeftRadius: radii.card,
@@ -477,7 +487,7 @@ export function UpdateSheet({
         <View
           style={{
             alignSelf: "center",
-            width: 42,
+            width: 44,
             height: 4,
             borderRadius: 2,
             backgroundColor: colors.borderSubtle,
@@ -511,7 +521,9 @@ export function UpdateSheet({
             >
               {badge}
             </T>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+            >
               <T
                 display
                 bold

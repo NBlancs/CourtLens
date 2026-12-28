@@ -15,7 +15,6 @@ import {
   ExternalLink,
   Globe,
   Send,
-  Sparkles,
   Trash2,
 } from "lucide-react-native";
 import {
@@ -150,28 +149,22 @@ export default function Chat({ apiUrl, context, onClearContext }) {
 
   return (
     <View style={{ flex: 1, paddingHorizontal: spacing.lg, gap: spacing.sm }}>
-      <Card variant="hero" style={{ padding: 12, gap: 8 }}>
+      <View style={{ gap: 8 }}>
         <View style={{ ...row, justifyContent: "space-between" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Sparkles size={14} color={colors.accent} strokeWidth={2.2} />
-            <T
-              display
-              bold
-              uppercase
-              size={12}
-              letterSpacing={1}
-              color={colors.accent}
-            >
-              DeepSeek AI · {hosted ? "Hosted" : "Local"}
-            </T>
-          </View>
+          <T display uppercase size={17}>
+            DeepSeek · {hosted ? "Hosted" : "Local"}
+          </T>
           <View style={{ flexDirection: "row", gap: 6 }}>
             <Button
               pill
               icon={Globe}
               active={webSearch}
               onPress={() => setWebSearch(!webSearch)}
-              style={{ minHeight: 34, paddingVertical: 5, paddingHorizontal: 12 }}
+              style={{
+                minHeight: 44,
+                paddingVertical: 5,
+                paddingHorizontal: 12,
+              }}
             >
               {webSearch ? "Web: ON" : "Web: OFF"}
             </Button>
@@ -180,12 +173,17 @@ export default function Chat({ apiUrl, context, onClearContext }) {
                 pill
                 icon={Trash2}
                 destructive
+                disabled={busy}
                 onPress={() => {
                   setMessages([]);
                   setOpenSources({});
                   setError("");
                 }}
-                style={{ minHeight: 34, paddingVertical: 5, paddingHorizontal: 12 }}
+                style={{
+                  minHeight: 44,
+                  paddingVertical: 5,
+                  paddingHorizontal: 12,
+                }}
               >
                 Clear
               </Button>
@@ -195,8 +193,17 @@ export default function Chat({ apiUrl, context, onClearContext }) {
 
         {context && (
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
-              {!!contextPlayer && <Headshot player={contextPlayer} size={28} optional />}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                flex: 1,
+              }}
+            >
+              {!!contextPlayer && (
+                <Headshot player={contextPlayer} size={28} optional />
+              )}
               {contextTeams.map((tc) => (
                 <TeamLogo key={String(tc)} team={tc} size={22} optional />
               ))}
@@ -204,21 +211,25 @@ export default function Chat({ apiUrl, context, onClearContext }) {
                 label="Context attached"
                 sublabel={context.label || "Matchup / Player"}
                 tone="hit"
-                style={{ paddingVertical: 4 }}
+                style={{ paddingVertical: 4, flexShrink: 1 }}
               />
             </View>
             {onClearContext && (
               <Button
                 pill
                 onPress={onClearContext}
-                style={{ minHeight: 34, paddingVertical: 4, paddingHorizontal: 12 }}
+                style={{
+                  minHeight: 44,
+                  paddingVertical: 4,
+                  paddingHorizontal: 12,
+                }}
               >
                 Detach
               </Button>
             )}
           </View>
         )}
-      </Card>
+      </View>
 
       <ScrollView
         ref={scrollRef}
@@ -233,22 +244,30 @@ export default function Chat({ apiUrl, context, onClearContext }) {
         }}
       >
         {messages.length === 0 && (
-          <Card>
-            <T display bold size={19} color={colors.textPrimary}>
+          <View style={{ gap: 12, paddingTop: 16 }}>
+            <T display bold size={22} color={colors.textPrimary}>
               Ask CourtLens AI
             </T>
             <T size={13} color={colors.textSecondary}>
               Ask about NBA player stats, upcoming matchups, injury updates, or
               PickLab criteria.
             </T>
-            <View style={row}>
+            <View style={{ gap: 4 }}>
               {STARTERS.map((q) => (
-                <Button key={q} pill disabled={busy} onPress={() => send(q)}>
+                <Button
+                  key={q}
+                  style={{
+                    justifyContent: "flex-start",
+                    backgroundColor: colors.surface,
+                  }}
+                  disabled={busy}
+                  onPress={() => send(q)}
+                >
                   {q}
                 </Button>
               ))}
             </View>
-          </Card>
+          </View>
         )}
 
         {messages.map((m, idx) =>
@@ -273,7 +292,9 @@ export default function Chat({ apiUrl, context, onClearContext }) {
           ) : (
             <Card key={idx}>
               <View style={{ ...row, justifyContent: "space-between" }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                >
                   <Bot size={14} color={colors.accent} strokeWidth={2.2} />
                   <T
                     display
@@ -310,17 +331,25 @@ export default function Chat({ apiUrl, context, onClearContext }) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Toggle ${m.citations.length} sources`}
+                    accessibilityState={{ expanded: !!openSources[idx] }}
                     onPress={() => toggleSources(idx)}
                     style={({ pressed }) => ({
                       flexDirection: "row",
                       alignItems: "center",
                       justifyContent: "space-between",
                       paddingHorizontal: 12,
+                      minHeight: 44,
                       paddingVertical: 9,
                       opacity: pressed ? 0.8 : 1,
                     })}
                   >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
                       <Globe size={13} color={colors.accent} />
                       <T
                         display
@@ -352,10 +381,12 @@ export default function Chat({ apiUrl, context, onClearContext }) {
                     >
                       {m.citations.map((url) => (
                         <Pressable
+                          accessibilityRole="link"
                           key={url}
                           onPress={() => Linking.openURL(url).catch(() => {})}
                           style={{
                             flexDirection: "row",
+                            minHeight: 44,
                             alignItems: "center",
                             gap: 6,
                           }}
@@ -400,11 +431,14 @@ export default function Chat({ apiUrl, context, onClearContext }) {
             value={draft}
             onChangeText={setDraft}
             onFocus={() =>
-              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80)
+              setTimeout(
+                () => scrollRef.current?.scrollToEnd({ animated: true }),
+                80,
+              )
             }
             multiline
             editable={!busy}
-            placeholder="Ask DeepSeek about NBA stats, matchups, or props..."
+            placeholder="Ask about a player or game"
             placeholderTextColor={colors.textMuted}
             selectionColor={colors.accent}
             style={{
@@ -415,7 +449,7 @@ export default function Chat({ apiUrl, context, onClearContext }) {
               backgroundColor: colors.surfaceElevated,
               borderRadius: radii.input,
               borderWidth: 1,
-              borderColor: colors.borderSubtle,
+              borderColor: colors.fieldEdge,
               paddingHorizontal: 12,
               paddingVertical: 10,
               minHeight: 44,
@@ -434,7 +468,8 @@ export default function Chat({ apiUrl, context, onClearContext }) {
           </Button>
         </View>
         <T size={11} color={colors.textSecondary}>
-          Experimental AI assistant. Verify official lineups and odds before tip.
+          Experimental AI assistant. Verify official lineups and odds before
+          tip.
         </T>
       </View>
     </View>

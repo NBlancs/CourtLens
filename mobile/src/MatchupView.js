@@ -1,11 +1,10 @@
 import { Headshot, TeamLogo } from "./Media";
 import React, { useState } from "react";
-import { View, Pressable } from "react-native";
+import { View } from "react-native";
 import {
   ArrowLeft,
-  ChevronRight,
   MapPin,
-  Sparkles,
+  MessageSquare,
   Trophy,
   Users,
 } from "lucide-react-native";
@@ -15,13 +14,13 @@ import {
   Choice,
   Badge,
   AvailabilityNote,
+  RosterRow,
   PlayerStatus,
   Button,
   Callout,
   row,
   useTheme,
   radii,
-  spacing,
 } from "./ui";
 import PlayerProfile from "./PlayerProfile";
 
@@ -48,6 +47,7 @@ export default function MatchupView({
   loading,
   error,
   onClose,
+  onBack,
   selectedPlayer,
   onSelectPlayer,
   detail,
@@ -66,6 +66,19 @@ export default function MatchupView({
     sideTab === "Away"
       ? matchup?.away?.players || []
       : matchup?.home?.players || [];
+  if (selectedPlayer)
+    return (
+      <PlayerProfile
+        player={selectedPlayer}
+        onBack={onBack}
+        error={error}
+        teamLabel={activeLabel}
+        detail={detail}
+        loading={loadingPlayer}
+        onPrefillProp={onPrefillProp}
+        onAskPlayer={onAskPlayer}
+      />
+    );
   const pred = matchup?.prediction;
 
   const marginLabel = pred
@@ -84,7 +97,7 @@ export default function MatchupView({
             pill
             icon={ArrowLeft}
             onPress={onClose}
-            style={{ minHeight: 38, paddingVertical: 6, paddingHorizontal: 12 }}
+            style={{ minHeight: 44, paddingVertical: 6, paddingHorizontal: 12 }}
           >
             Upcoming
           </Button>
@@ -103,9 +116,11 @@ export default function MatchupView({
           <TeamLogo team={homeTeam} />
         </View>
         <T size={13} tabular color={colors.textSecondary}>
-          {awayTeam?.TEAM_NAME || game?.away?.name} ({awayTeam?.W ?? game?.away?.wins ?? 0}–
+          {awayTeam?.TEAM_NAME || game?.away?.name} (
+          {awayTeam?.W ?? game?.away?.wins ?? 0}–
           {awayTeam?.L ?? game?.away?.losses ?? 0}) at{" "}
-          {homeTeam?.TEAM_NAME || game?.home?.name} ({homeTeam?.W ?? game?.home?.wins ?? 0}–
+          {homeTeam?.TEAM_NAME || game?.home?.name} (
+          {homeTeam?.W ?? game?.home?.wins ?? 0}–
           {homeTeam?.L ?? game?.home?.losses ?? 0})
         </T>
         {!!game?.arena && (
@@ -118,14 +133,24 @@ export default function MatchupView({
         )}
       </Card>
 
-      {loading && <Callout tone="push">Checking both rosters and NBA injury reports…</Callout>}
+      {loading && (
+        <Callout tone="push">
+          Checking both rosters and NBA injury reports…
+        </Callout>
+      )}
       {!!error && <Callout tone="miss">{error}</Callout>}
 
       {pred && (
         <Card variant="ranked">
-          <AvailabilityNote report={matchup.availability} home={homeCode} prediction={pred} />
+          <AvailabilityNote
+            report={matchup.availability}
+            home={homeCode}
+            prediction={pred}
+          />
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
               <Trophy size={16} color={colors.accent} strokeWidth={2.2} />
               <T
                 display
@@ -155,8 +180,21 @@ export default function MatchupView({
               gap: 10,
             }}
           >
-            <View style={{ ...row, justifyContent: "space-between", flexWrap: "nowrap" }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+            <View
+              style={{
+                ...row,
+                justifyContent: "space-between",
+                flexWrap: "nowrap",
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  flex: 1,
+                }}
+              >
                 <TeamLogo team={pred.predictedWinner} size={38} />
                 <View style={{ flex: 1 }}>
                   <T
@@ -184,13 +222,23 @@ export default function MatchupView({
 
             <View style={{ gap: 4 }}>
               <View style={{ ...row, justifyContent: "space-between" }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+                >
                   <TeamLogo team={awayTeam} size={16} />
-                  <T display bold tabular size={12} color={colors.textSecondary}>
+                  <T
+                    display
+                    bold
+                    tabular
+                    size={12}
+                    color={colors.textSecondary}
+                  >
                     {awayCode} {pred.awayEdgePct}%
                   </T>
                 </View>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+                >
                   <T display bold tabular size={12} color={colors.accent}>
                     {homeCode} {pred.homeEdgePct}%
                   </T>
@@ -257,7 +305,13 @@ export default function MatchupView({
                   <T display bold size={14} color={colors.textPrimary}>
                     {c.name} ({c.weight}%)
                   </T>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
                     {c.favored !== "even" && (
                       <TeamLogo
                         team={c.favored === "home" ? homeTeam : awayTeam}
@@ -295,7 +349,7 @@ export default function MatchupView({
           {onAskPlayer && (
             <Button
               pill
-              icon={Sparkles}
+              icon={MessageSquare}
               onPress={() =>
                 onAskPlayer({
                   label: `${awayCode} @ ${homeCode} Matchup`,
@@ -307,18 +361,23 @@ export default function MatchupView({
                     winner: pred.predictedWinner,
                     reports: matchup.availability || "Unknown",
                     out: [...matchup.home.players, ...matchup.away.players]
-                      .filter((p) => p.availability === "Out").map((p) => p.PLAYER_NAME),
+                      .filter((p) => p.availability === "Out")
+                      .map((p) => p.PLAYER_NAME),
                     homeEdgePct: pred.homeEdgePct,
                     awayEdgePct: pred.awayEdgePct,
                     marginEstimate: pred.marginEstimate,
                     awayTopPlayers: (matchup?.away?.players || [])
                       .filter((p) => p.availability !== "Out")
                       .slice(0, 6)
-                      .map((p) => `${p.PLAYER_NAME} ${p.PTS}P/${p.REB}R/${p.AST}A`),
+                      .map(
+                        (p) => `${p.PLAYER_NAME} ${p.PTS}P/${p.REB}R/${p.AST}A`,
+                      ),
                     homeTopPlayers: (matchup?.home?.players || [])
                       .filter((p) => p.availability !== "Out")
                       .slice(0, 6)
-                      .map((p) => `${p.PLAYER_NAME} ${p.PTS}P/${p.REB}R/${p.AST}A`),
+                      .map(
+                        (p) => `${p.PLAYER_NAME} ${p.PTS}P/${p.REB}R/${p.AST}A`,
+                      ),
                   },
                 })
               }
@@ -329,28 +388,19 @@ export default function MatchupView({
         </Card>
       )}
 
-      {selectedPlayer && (
-        <PlayerProfile
-          player={selectedPlayer}
-          teamLabel={activeLabel}
-          detail={detail}
-          loading={loadingPlayer}
-          onPrefillProp={onPrefillProp}
-          onAskPlayer={onAskPlayer}
-        />
-      )}
-
       {matchup && (
         <Card>
           <View style={{ ...row, justifyContent: "space-between" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+            >
               <TeamLogo
                 team={sideTab === "Away" ? awayTeam : homeTeam}
                 size={22}
               />
               <Users size={16} color={colors.accent} />
               <T display bold size={18} color={colors.textPrimary}>
-                Players Playing ({activePlayers.length})
+                Roster ({activePlayers.length})
               </T>
             </View>
             <T size={11} color={colors.textSecondary}>
@@ -365,57 +415,17 @@ export default function MatchupView({
             }
             set={(v) => setSideTab(v.includes("(Away)") ? "Away" : "Home")}
           />
-          <View style={{ gap: 8 }}>
-            {activePlayers.map((p) => {
-              const active = selectedPlayer?.PLAYER_ID === p.PLAYER_ID;
-              return (
-                <Pressable
-                  key={p.PLAYER_ID}
-                  accessibilityRole="button"
-                  onPress={() => onSelectPlayer(p, activeLabel)}
-                  style={({ pressed }) => ({
-                    minHeight: 48,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    backgroundColor: active
-                      ? colors.accentMuted
-                      : colors.surfaceElevated,
-                    borderRadius: radii.tile,
-                    borderWidth: active ? 1.5 : 1,
-                    borderColor: active ? colors.accent : colors.borderSubtle,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    gap: 8,
-                    opacity: pressed ? 0.82 : 1,
-                  })}
-                >
-                  <Headshot player={p} />
-                  <View style={{ flex: 1 }}>
-                    <T
-                      display
-                      bold
-                      size={16}
-                      color={active ? colors.accent : colors.textPrimary}
-                    >
-                      {p.PLAYER_NAME}
-                    </T>
-                    <PlayerStatus status={p.availability} />
-                    <T size={11} tabular color={colors.textSecondary}>
-                      {p.NUM ? `#${p.NUM} · ` : ""}
-                      {p.POSITION || "NBA"} · {p.GP} GP · {p.MIN} MIN
-                    </T>
-                  </View>
-                  <T display bold tabular size={14} color={colors.accent}>
-                    {p.PTS}P · {p.REB}R · {p.AST}A
-                  </T>
-                  <ChevronRight
-                    size={16}
-                    color={active ? colors.accent : colors.textMuted}
-                  />
-                </Pressable>
-              );
-            })}
+          <View>
+            <RosterRow />
+            {activePlayers.map((p) => (
+              <RosterRow
+                key={p.PLAYER_ID}
+                player={p}
+                photo={<Headshot player={p} size={32} />}
+                status={<PlayerStatus status={p.availability} />}
+                onPress={() => onSelectPlayer(p, activeLabel)}
+              />
+            ))}
           </View>
         </Card>
       )}
