@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/courtlens-banner.svg" alt="CourtLens — NBA matchup intelligence, availability &amp; PickLab research" width="100%" />
+</p>
+
 # CourtLens
 
 React Native / Expo mobile NBA research client (`v2.3.0`) paired with a Python FastAPI backend (local bridge or hosted on **Vercel + Neon Postgres + DeepSeek**). CourtLens helps you review upcoming NBA matchups, injury/lineup availability, player stats, AI-grounded basketball research, and manual PickLab prop slates.

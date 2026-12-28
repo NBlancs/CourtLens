@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="CourtLens — NBA matchup intelligence, availability and PickLab research">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0C09"/>
+      <stop offset="65%" stop-color="#11160E"/>
+      <stop offset="100%" stop-color="#1B1F1A"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="80%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#2D3F0E" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#0A0C09" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="courtFade1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8CB31D" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#8CB31D" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#8CB31D" stop-opacity="0.34"/>
+    </linearGradient>
+    <linearGradient id="bar1" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8CB31D"/>
+      <stop offset="55%" stop-color="#A6CA43"/>
+      <stop offset="100%" stop-color="#2D3F0E"/>
+    </linearGradient>
+    <clipPath id="round1">
+      <rect x="0" y="0" width="1200" height="320" rx="20"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#round1)">
+    <!-- Base canvas -->
+    <rect width="1200" height="320" fill="url(#bg1)"/>
+    <rect width="1200" height="320" fill="url(#glow1)"/>
+
+    <!-- Subtle half-court tactical geometry on right -->
+    <g fill="none" stroke="url(#courtFade1)" stroke-width="2">
+      <!-- Outer sideline frame -->
+      <rect x="640" y="24" width="536" height="272" rx="4"/>
+      <!-- Center / half-court arc -->
+      <circle cx="640" cy="160" r="68"/>
+      <circle cx="640" cy="160" r="22" stroke-opacity="0.6"/>
+      <!-- 3-point arc right -->
+      <path d="M 1176 42 L 1074 42 A 148 148 0 0 0 1074 278 L 1176 278"/>
+      <!-- Key / lane -->
+      <rect x="972" y="100" width="204" height="120"/>
+      <circle cx="972" cy="160" r="60" stroke-dasharray="6 8"/>
+      <!-- Hoop / backboard -->
+      <line x1="1138" y1="136" x2="1138" y2="184" stroke="#A6CA43" stroke-opacity="0.55" stroke-width="3"/>
+      <circle cx="1124" cy="160" r="9" stroke="#8CB31D" stroke-opacity="0.65" stroke-width="2"/>
+    </g>
+
+    <!-- Subtle watermark C emblem on right court -->
+    <g transform="translate(808, 46) scale(1.02)" fill="#8CB31D" opacity="0.10">
+      <path d="M24.2 76.7 A95 95 0 0 1 103.5 17.4 C83.2 30.4 69.1 53 62.8 80.7 C49.4 82.3 36.9 80.9 24.2 76.7 Z"/>
+      <path d="M71 79.2 C77.9 51.7 94.4 28.3 117.6 17.2 A95 95 0 0 1 187.2 53.8 C141.4 36.1 108.3 70.3 71 79.2 Z"/>
+      <path d="M21 84.6 C33.7 89 46.8 90.7 61.2 89.2 C59.4 99.7 58.8 110.6 59.3 120.7 C43.3 120.8 30.5 127.8 21.3 140.4 A95 95 0 0 1 21 84.6 Z"/>
+      <path d="M69.8 87.8 C111.4 79.1 145.1 40.4 195.1 66 A95 95 0 0 1 206.4 101.6 C196.7 100.9 185.6 101.5 175.6 103.6 C163.9 66.5 98.3 87.9 98.3 135.1 C88.7 127.4 78.9 122.9 67.5 121.3 C66.9 110.9 67.7 98.7 69.8 87.8 Z"/>
+      <path d="M25 150.1 C32 136.6 45.6 128.8 60 129.2 C63.2 162.2 79.6 192.1 109 207 A95 95 0 0 1 25 150.1 Z"/>
+      <path d="M68.5 129.9 C91.8 133.7 98.6 155.7 130.8 155.7 C164.8 155.7 181.6 132.5 205 131.4 A95 95 0 0 1 128.5 205.6 C95.7 198.1 73.4 165.7 68.5 129.9 Z"/>
+    </g>
+
+    <!-- Left brand lockup -->
+    <rect x="64" y="88" width="84" height="84" rx="20" fill="#1B1F1A" stroke="#2D3F0E" stroke-width="2"/>
+    <g transform="translate(76, 100) scale(0.268)" fill="#8CB31D">
+      <path d="M24.2 76.7 A95 95 0 0 1 103.5 17.4 C83.2 30.4 69.1 53 62.8 80.7 C49.4 82.3 36.9 80.9 24.2 76.7 Z"/>
+      <path d="M71 79.2 C77.9 51.7 94.4 28.3 117.6 17.2 A95 95 0 0 1 187.2 53.8 C141.4 36.1 108.3 70.3 71 79.2 Z"/>
+      <path d="M21 84.6 C33.7 89 46.8 90.7 61.2 89.2 C59.4 99.7 58.8 110.6 59.3 120.7 C43.3 120.8 30.5 127.8 21.3 140.4 A95 95 0 0 1 21 84.6 Z"/>
+      <path d="M69.8 87.8 C111.4 79.1 145.1 40.4 195.1 66 A95 95 0 0 1 206.4 101.6 C196.7 100.9 185.6 101.5 175.6 103.6 C163.9 66.5 98.3 87.9 98.3 135.1 C88.7 127.4 78.9 122.9 67.5 121.3 C66.9 110.9 67.7 98.7 69.8 87.8 Z"/>
+      <path d="M25 150.1 C32 136.6 45.6 128.8 60 129.2 C63.2 162.2 79.6 192.1 109 207 A95 95 0 0 1 25 150.1 Z"/>
+      <path d="M68.5 129.9 C91.8 133.7 98.6 155.7 130.8 155.7 C164.8 155.7 181.6 132.5 205 131.4 A95 95 0 0 1 128.5 205.6 C95.7 198.1 73.4 165.7 68.5 129.9 Z"/>
+    </g>
+
+    <!-- Title & Tagline -->
+    <text x="172" y="138" font-family="'Barlow Condensed', 'Oswald', 'Arial Narrow', sans-serif" font-size="72" font-weight="800" letter-spacing="2" fill="#F4F7F0">COURT<tspan fill="#A6CA43">LENS</tspan></text>
+    <text x="174" y="168" font-family="'Barlow', 'Inter', system-ui, sans-serif" font-size="19" font-weight="500" fill="#9BA695">NBA matchup intelligence, availability &amp; PickLab research</text>
+
+    <!-- Feature badges -->
+    <g transform="translate(64, 214)" font-family="'Barlow Condensed', 'Arial Narrow', sans-serif" font-size="14" font-weight="700" letter-spacing="1.2">
+      <rect x="0" y="0" width="128" height="32" rx="16" fill="#2D3F0E"/>
+      <text x="64" y="21" text-anchor="middle" fill="#A6CA43">EXPO SDK 57</text>
+
+      <rect x="140" y="0" width="154" height="32" rx="16" fill="#1B1F1A" stroke="#2A3027" stroke-width="1.5"/>
+      <text x="217" y="21" text-anchor="middle" fill="#F4F7F0">FASTAPI + NEON</text>
+
+      <rect x="306" y="0" width="182" height="32" rx="16" fill="#1B1F1A" stroke="#2A3027" stroke-width="1.5"/>
+      <text x="397" y="21" text-anchor="middle" fill="#F4F7F0">DEEPSEEK SEARCH</text>
+    </g>
+
+    <!-- Bottom volt bar -->
+    <rect x="0" y="314" width="1200" height="6" fill="url(#bar1)"/>
+    <!-- Crisp border -->
+    <rect x="0.75" y="0.75" width="1198.5" height="318.5" rx="19.25" fill="none" stroke="#2A3027" stroke-width="1.5"/>
+  </g>
+</svg>
