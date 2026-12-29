@@ -1,4 +1,5 @@
 const { key, parseLog } = require("./model");
+const { teamKey } = require("./mediaLookup");
 
 function draftErrors(draft, bans) {
   if (bans.some((name) => key(name) === key(draft.player)))
@@ -394,6 +395,109 @@ function pendingResultDates(history) {
   return Array.from(seen).sort().slice(-14);
 }
 
+const EAST_TEAMS = new Set([
+  "ATL",
+  "BOS",
+  "BKN",
+  "CHA",
+  "CHI",
+  "CLE",
+  "DET",
+  "IND",
+  "MIA",
+  "MIL",
+  "NYK",
+  "ORL",
+  "PHI",
+  "TOR",
+  "WAS",
+]);
+
+const WEST_TEAMS = new Set([
+  "DAL",
+  "DEN",
+  "GSW",
+  "HOU",
+  "LAC",
+  "LAL",
+  "MEM",
+  "MIN",
+  "NOP",
+  "OKC",
+  "PHX",
+  "POR",
+  "SAC",
+  "SAS",
+  "UTA",
+]);
+
+const TEAM_CODE_ALIASES = {
+  GS: "GSW",
+  NO: "NOP",
+  NY: "NYK",
+  SA: "SAS",
+  UTAH: "UTA",
+  WSH: "WAS",
+};
+
+function teamConference(team) {
+  const explicit = String(team?.CONFERENCE ?? team?.conference ?? "")
+    .trim()
+    .toLowerCase();
+  if (explicit.startsWith("east")) return "East";
+  if (explicit.startsWith("west")) return "West";
+
+  const rawCode =
+    teamKey(team) ||
+    String(
+      team?.TEAM_ABBREVIATION ??
+        team?.tricode ??
+        (typeof team === "string" ? team : ""),
+    )
+      .trim()
+      .toUpperCase();
+  const code = TEAM_CODE_ALIASES[rawCode] || rawCode;
+  if (EAST_TEAMS.has(code)) return "East";
+  if (WEST_TEAMS.has(code)) return "West";
+  return "";
+}
+
+function filterTeamsByConference(teams, conference = "All", query = "") {
+  const list = Array.isArray(teams) ? teams : [];
+  const rawConf = String(conference || "").trim().toLowerCase();
+  const conf = rawConf.startsWith("east")
+    ? "East"
+    : rawConf.startsWith("west")
+      ? "West"
+      : "All";
+  const q = String(query || "").trim().toLowerCase();
+  return list.filter((t) => {
+    if (conf !== "All" && teamConference(t) !== conf) return false;
+    if (!q) return true;
+    const name = String(t?.TEAM_NAME || "").toLowerCase();
+    const abbr = String(t?.TEAM_ABBREVIATION || "").toLowerCase();
+    return name.includes(q) || abbr.includes(q);
+  });
+}
+
+function groupTeamsByConference(teams) {
+  const list = Array.isArray(teams) ? teams : [];
+  const east = [];
+  const west = [];
+  const other = [];
+  for (const t of list) {
+    const conf = teamConference(t);
+    if (conf === "East") east.push(t);
+    else if (conf === "West") west.push(t);
+    else other.push(t);
+  }
+  return [
+    { key: "East", title: "Eastern Conference", teams: east },
+    { key: "West", title: "Western Conference", teams: west },
+    { key: "Other", title: "Other Teams", teams: other },
+  ].filter((group) => group.teams.length > 0);
+}
+
 module.exports = {
   draftErrors,
   recentRows,
@@ -417,4 +521,7 @@ module.exports = {
   predictionHistoryStats,
   filterPredictionHistory,
   pendingResultDates,
+  teamConference,
+  filterTeamsByConference,
+  groupTeamsByConference,
 };

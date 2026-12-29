@@ -571,3 +571,97 @@ test("Prediction history helpers track, settle, summarize, filter, and enforce U
   assert.ok(read("App").includes("PredictionHistoryCard"), "App.js must render PredictionHistoryCard");
   assert.ok(read("App").includes("PredictionHistorySheet"), "App.js must render PredictionHistorySheet");
 });
+
+test("Stats Teams conference helpers separate East and West and enforce UI contracts", () => {
+  const {
+    teamConference,
+    filterTeamsByConference,
+    groupTeamsByConference,
+  } = require("../src/presentation");
+  const { teams: rosterTeams } = require("../assets/nba/roster.json");
+
+  assert.equal(rosterTeams.length, 30);
+  let eastCount = 0;
+  let westCount = 0;
+  for (const t of rosterTeams) {
+    const byId = teamConference({ TEAM_ID: t.id });
+    const byCode = teamConference({ TEAM_ABBREVIATION: t.code });
+    const byName = teamConference({ TEAM_NAME: t.name });
+    assert.ok(byId === "East" || byId === "West", `Unexpected conference for id ${t.code}: ${byId}`);
+    assert.equal(byCode, byId, `Code mismatch for ${t.code}`);
+    assert.equal(byName, byId, `Name mismatch for ${t.name}`);
+    if (byId === "East") eastCount += 1;
+    if (byId === "West") westCount += 1;
+  }
+  assert.equal(eastCount, 15);
+  assert.equal(westCount, 15);
+
+  const expectedEast = ["BOS", "NYK", "MIA", "ATL", "TOR", "WAS", "CLE", "MIL", "PHI", "IND", "CHI", "DET", "ORL", "CHA", "BKN"];
+  const expectedWest = ["LAL", "GSW", "DEN", "OKC", "DAL", "PHX", "LAC", "MIN", "NOP", "MEM", "HOU", "SAS", "SAC", "POR", "UTA"];
+  for (const code of expectedEast) assert.equal(teamConference({ TEAM_ABBREVIATION: code }), "East", code);
+  for (const code of expectedWest) assert.equal(teamConference({ TEAM_ABBREVIATION: code }), "West", code);
+
+  // ESPN short aliases
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "GS" }), "West");
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "NO" }), "West");
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "NY" }), "East");
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "SA" }), "West");
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "UTAH" }), "West");
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "WSH" }), "East");
+
+  // Explicit CONFERENCE / conference overrides
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "XXX", CONFERENCE: "Eastern" }), "East");
+  assert.equal(teamConference({ conference: "west" }), "West");
+
+  // Unknown teams
+  assert.equal(teamConference({ TEAM_ABBREVIATION: "ZZZ" }), "");
+  assert.equal(teamConference(null), "");
+
+  // filterTeamsByConference
+  const sample = [
+    { TEAM_ID: 1, TEAM_ABBREVIATION: "BOS", TEAM_NAME: "Boston Celtics" },
+    { TEAM_ID: 2, TEAM_ABBREVIATION: "LAL", TEAM_NAME: "Los Angeles Lakers" },
+    { TEAM_ID: 3, TEAM_ABBREVIATION: "NYK", TEAM_NAME: "New York Knicks" },
+    { TEAM_ID: 4, TEAM_ABBREVIATION: "LAC", TEAM_NAME: "Los Angeles Clippers" },
+  ];
+  assert.deepEqual(filterTeamsByConference(sample, "All", "").map((t) => t.TEAM_ABBREVIATION), ["BOS", "LAL", "NYK", "LAC"]);
+  assert.deepEqual(filterTeamsByConference(sample, "East", "").map((t) => t.TEAM_ABBREVIATION), ["BOS", "NYK"]);
+  assert.deepEqual(filterTeamsByConference(sample, "West", "").map((t) => t.TEAM_ABBREVIATION), ["LAL", "LAC"]);
+  assert.deepEqual(filterTeamsByConference(sample, "West", "los").map((t) => t.TEAM_ABBREVIATION), ["LAL", "LAC"]);
+  assert.deepEqual(filterTeamsByConference(sample, "East", "los"), []);
+  assert.deepEqual(filterTeamsByConference(sample, "East", "nyk").map((t) => t.TEAM_ABBREVIATION), ["NYK"]);
+
+  // groupTeamsByConference
+  const grouped = groupTeamsByConference(sample);
+  assert.deepEqual(
+    grouped.map((g) => ({ key: g.key, title: g.title, codes: g.teams.map((t) => t.TEAM_ABBREVIATION) })),
+    [
+      { key: "East", title: "Eastern Conference", codes: ["BOS", "NYK"] },
+      { key: "West", title: "Western Conference", codes: ["LAL", "LAC"] },
+    ],
+  );
+  const westOnly = groupTeamsByConference([sample[1], sample[3]]);
+  assert.deepEqual(westOnly.map((g) => g.key), ["West"]);
+
+  const withUnknown = groupTeamsByConference([
+    sample[0],
+    { TEAM_ID: 99, TEAM_ABBREVIATION: "ZZZ", TEAM_NAME: "Mystery Squad" },
+  ]);
+  assert.deepEqual(
+    withUnknown.map((g) => ({ key: g.key, title: g.title, codes: g.teams.map((t) => t.TEAM_ABBREVIATION) })),
+    [
+      { key: "East", title: "Eastern Conference", codes: ["BOS"] },
+      { key: "Other", title: "Other Teams", codes: ["ZZZ"] },
+    ],
+  );
+
+  // Stats.js UI contract
+  const statsSrc = read("src/Stats");
+  assert.ok(statsSrc.includes("filterTeamsByConference"), "Stats.js must use filterTeamsByConference");
+  assert.ok(statsSrc.includes("groupTeamsByConference"), "Stats.js must use groupTeamsByConference");
+  assert.match(statsSrc, /<Choice[\s\S]*?variant="segmented"[\s\S]*?\["All",\s*"East",\s*"West"\][\s\S]*?set=\{setConference\}/);
+  assert.ok(statsSrc.includes("group.title"), "Stats.js must render group.title");
+  assert.ok(statsSrc.includes("group.teams"), "Stats.js must render group.teams");
+  assert.ok(statsSrc.includes('conference === "All"'), 'Stats.js must branch on conference === "All"');
+});
+

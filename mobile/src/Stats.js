@@ -1,5 +1,9 @@
 import { Headshot, TeamLogo } from "./Media";
-import { emptyHint } from "./presentation";
+import {
+  emptyHint,
+  filterTeamsByConference,
+  groupTeamsByConference,
+} from "./presentation";
 import { gameOptions } from "./gameOptions";
 import React, { useState, useEffect, useRef } from "react";
 import { View, Pressable } from "react-native";
@@ -57,6 +61,7 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
   const [scheduleDate, setScheduleDate] = useState("");
   const [games, setGames] = useState([]);
   const [query, setQuery] = useState("");
+  const [conference, setConference] = useState("All");
   const [teams, setTeams] = useState([]);
 
   const [loadErrors, setLoadErrors] = useState({});
@@ -309,13 +314,9 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
   }
 
   const q = query.trim().toLowerCase();
-  const visibleTeams = q
-    ? teams.filter(
-        (t) =>
-          t.TEAM_NAME.toLowerCase().includes(q) ||
-          t.TEAM_ABBREVIATION.toLowerCase().includes(q),
-      )
-    : teams;
+  const visibleTeams = filterTeamsByConference(teams, conference, q);
+  const teamGroups =
+    conference === "All" ? groupTeamsByConference(visibleTeams) : null;
   const visibleGames = q
     ? games.filter(
         (g) =>
@@ -349,6 +350,8 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
   const roster = selectedTeam && view === "Teams";
   const scope = roster ? "roster" : view === "Upcoming" ? "games" : "teams";
   const problem = error || (!roster && loadErrors[view]);
+  const teamFilterActive =
+    !roster && view === "Teams" && conference !== "All" && teams.length > 0;
   const hint = emptyHint(
     scope,
     (roster
@@ -357,7 +360,7 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
         ? visibleGames
         : visibleTeams
     ).length,
-    q,
+    q || (teamFilterActive ? conference : ""),
     busy,
     problem,
   );
@@ -370,6 +373,46 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
     setBusy("");
     setQuery("");
     onDepth("back");
+  }
+  function renderTeamRow(t) {
+    const active = selectedTeam?.TEAM_ID === t.TEAM_ID;
+    return (
+      <Pressable
+        key={t.TEAM_ID}
+        accessibilityRole="button"
+        onPress={() => selectTeam(t)}
+        style={({ pressed }) => ({
+          minHeight: 48,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          backgroundColor: active
+            ? colors.accentMuted
+            : colors.surfaceElevated,
+          borderRadius: radii.tile,
+          borderWidth: active ? 1.5 : 1,
+          borderColor: active ? colors.accent : colors.borderSubtle,
+          paddingHorizontal: 12,
+          paddingVertical: 10,
+          gap: 10,
+          opacity: pressed ? 0.82 : 1,
+        })}
+      >
+        <TeamLogo team={t} size={40} />
+        <View style={{ flex: 1 }}>
+          <T display bold size={16} color={colors.textPrimary}>
+            {t.TEAM_NAME}
+          </T>
+          <T size={12} tabular color={colors.textSecondary}>
+            {t.W}–{t.L} · {t.PTS} PTS · {t.REB} REB · {t.AST} AST
+          </T>
+        </View>
+        <T display bold tabular size={13} color={colors.accent}>
+          {t.PLUS_MINUS > 0 ? `+${t.PLUS_MINUS}` : t.PLUS_MINUS}
+        </T>
+        <ChevronRight size={16} color={colors.textMuted} />
+      </Pressable>
+    );
   }
   return (
     <>
@@ -582,54 +625,41 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
       {!roster && view === "Teams" && (
         <Card>
           <T display bold size={18} color={colors.textPrimary}>
-            NBA Teams · {season} · {hosted ? "Hosted" : "Local"} (
-            {visibleTeams.length})
+            NBA Teams{conference !== "All" ? ` · ${conference}` : ""} · {season}{" "}
+            · {hosted ? "Hosted" : "Local"} ({visibleTeams.length})
           </T>
+          <Choice
+            variant="segmented"
+            items={["All", "East", "West"]}
+            value={conference}
+            set={setConference}
+          />
           {busy === "loading" && teams.length === 0 && (
             <Callout tone="push">Fetching {season} NBA team averages…</Callout>
           )}
-          <View style={{ gap: 8 }}>
-            {visibleTeams.map((t) => {
-              const active = selectedTeam?.TEAM_ID === t.TEAM_ID;
-              return (
-                <Pressable
-                  key={t.TEAM_ID}
-                  accessibilityRole="button"
-                  onPress={() => selectTeam(t)}
-                  style={({ pressed }) => ({
-                    minHeight: 48,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    backgroundColor: active
-                      ? colors.accentMuted
-                      : colors.surfaceElevated,
-                    borderRadius: radii.tile,
-                    borderWidth: active ? 1.5 : 1,
-                    borderColor: active ? colors.accent : colors.borderSubtle,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    gap: 10,
-                    opacity: pressed ? 0.82 : 1,
-                  })}
-                >
-                  <TeamLogo team={t} size={40} />
-                  <View style={{ flex: 1 }}>
-                    <T display bold size={16} color={colors.textPrimary}>
-                      {t.TEAM_NAME}
-                    </T>
-                    <T size={12} tabular color={colors.textSecondary}>
-                      {t.W}–{t.L} · {t.PTS} PTS · {t.REB} REB · {t.AST} AST
-                    </T>
-                  </View>
-                  <T display bold tabular size={13} color={colors.accent}>
-                    {t.PLUS_MINUS > 0 ? `+${t.PLUS_MINUS}` : t.PLUS_MINUS}
+          {conference === "All" ? (
+            <View style={{ gap: spacing.md }}>
+              {teamGroups.map((group) => (
+                <View key={group.key} style={{ gap: spacing.sm }}>
+                  <T
+                    display
+                    bold
+                    uppercase
+                    size={12}
+                    letterSpacing={0.6}
+                    color={colors.textSecondary}
+                  >
+                    {`${group.title} (${group.teams.length})`}
                   </T>
-                  <ChevronRight size={16} color={colors.textMuted} />
-                </Pressable>
-              );
-            })}
-          </View>
+                  {group.teams.map(renderTeamRow)}
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={{ gap: spacing.sm }}>
+              {visibleTeams.map(renderTeamRow)}
+            </View>
+          )}
         </Card>
       )}
     </>
