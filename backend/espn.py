@@ -500,3 +500,83 @@ def matchup_snapshot(ids, season=None):
         dict(team=ht, players=hp),
         dict(team=at, players=ap),
     ]
+
+
+def completed_games(dates=None, now=None, days_back=7):
+    now = now or datetime.now(timezone.utc)
+    if dates is not None:
+        normalized = []
+        seen_dates = set()
+        for d in dates:
+            ds = str(d or '').strip()[:10]
+            if len(ds) != 10:
+                continue
+            try:
+                datetime.strptime(ds, '%Y-%m-%d')
+            except ValueError:
+                continue
+            if ds not in seen_dates:
+                seen_dates.add(ds)
+                normalized.append(ds)
+            if len(normalized) >= 14:
+                break
+        target_dates = normalized
+    else:
+        target_dates = [
+            (now - timedelta(days=i)).date().isoformat()
+            for i in range(max(1, min(int(days_back or 7), 14)))
+        ]
+
+    if not target_dates:
+        return []
+
+    def fetch_day(ds):
+        compact = ds.replace('-', '')
+        try:
+            payload = _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/scoreboard?dates={compact}')
+        except Exception:
+            return []
+        day_out = []
+        for ev in payload.get('events') or ():
+            gid = str(ev.get('id') or '')
+            comps = ev.get('competitions') or ()
+            if not gid or not comps:
+                continue
+            comp = comps[0]
+            st_type = (ev.get('status') or {}).get('type') or {}
+            status_text = st_type.get('shortDetail') or st_type.get('description') or ''
+            completed = bool(st_type.get('completed')) or ('final' in str(status_text).lower())
+            if not completed:
+                continue
+            competitors = {c.get('homeAway'): c for c in comp.get('competitors', ())}
+            away_c = competitors.get('away') or {}
+            home_c = competitors.get('home') or {}
+            away_code = nba_abbr((away_c.get('team') or {}).get('abbreviation'))
+            home_code = nba_abbr((home_c.get('team') or {}).get('abbreviation'))
+            away_score = int(_num(away_c.get('score')))
+            home_score = int(_num(home_c.get('score')))
+            if not away_code or not home_code or away_score == home_score:
+                continue
+            winner = away_code if away_score > home_score else home_code
+            day_out.append(dict(
+                gameId=gid,
+                date=ds,
+                tipUtc=ev.get('date') or '',
+                status=status_text or 'Final',
+                away=dict(tricode=away_code, score=away_score),
+                home=dict(tricode=home_code, score=home_score),
+                winnerTricode=winner,
+            ))
+        return day_out
+
+    results = []
+    seen_ids = set()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for batch in pool.map(fetch_day, target_dates):
+            for item in batch:
+                if item['gameId'] not in seen_ids:
+                    seen_ids.add(item['gameId'])
+                    results.append(item)
+
+    results.sort(key=lambda g: (g.get('date') or '', g.get('tipUtc') or ''), reverse=True)
+    return results

@@ -40,7 +40,23 @@ import {
   Barlow_600SemiBold,
   Barlow_700Bold,
 } from "@expo-google-fonts/barlow";
-import { read, save, readUpdateMemory, saveUpdateMemory } from "./src/storage";
+import {
+  read,
+  save,
+  readUpdateMemory,
+  saveUpdateMemory,
+  readPredictionHistory,
+  savePredictionHistory,
+} from "./src/storage";
+import {
+  PredictionHistoryCard,
+  PredictionHistorySheet,
+} from "./src/PredictionHistory";
+import {
+  pendingResultDates,
+  recordPrediction,
+  settlePredictionHistory,
+} from "./src/presentation";
 import {
   APP_VERSION,
   RELEASES_PAGE_URL,
@@ -295,6 +311,13 @@ export default function App() {
   const [apiNotice, setApiNotice] = useState("");
   const [chatContext, setChatContext] = useState(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [predictionHistory, setPredictionHistory] = useState(() =>
+    readPredictionHistory(),
+  );
+  const [historySheetOpen, setHistorySheetOpen] = useState(false);
+  const [syncingHistory, setSyncingHistory] = useState(false);
+  const [historySyncError, setHistorySyncError] = useState("");
+  const autoSyncedSettingsRef = useRef(false);
   const updateState = useUpdateState(appUpdater);
   const updateMemory = useRef(null);
   if (updateMemory.current === null) {
@@ -409,6 +432,60 @@ export default function App() {
       }
   }, [rows, bans, day, apiUrl, mode]);
 
+  function handleRecordPrediction(game, forecast) {
+    setPredictionHistory((prev) => {
+      const next = recordPrediction(prev, game, forecast);
+      if (next !== prev) savePredictionHistory(next);
+      return next;
+    });
+  }
+
+  async function syncPredictionHistory() {
+    if (syncingHistory) return;
+    setSyncingHistory(true);
+    setHistorySyncError("");
+    try {
+      const base = apiBase(apiUrl || defaultApiUrl);
+      const dates = pendingResultDates(predictionHistory);
+      const res = await fetch(base + "/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dates.length ? { dates } : {}),
+      });
+      const raw = await res.text();
+      let data = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: raw || "Unexpected response from server." };
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Unable to fetch final NBA results.");
+      }
+      const results = Array.isArray(data.results) ? data.results : [];
+      setPredictionHistory((prev) => {
+        const next = settlePredictionHistory(prev, results);
+        savePredictionHistory(next);
+        return next;
+      });
+    } catch (e) {
+      setHistorySyncError(
+        e.message || "Unable to sync results right now.",
+      );
+    } finally {
+      setSyncingHistory(false);
+    }
+  }
+
+  useEffect(() => {
+    if (tab !== "Settings") return;
+    if (autoSyncedSettingsRef.current) return;
+    if (pendingResultDates(predictionHistory).length > 0) {
+      autoSyncedSettingsRef.current = true;
+      void syncPredictionHistory();
+    }
+  }, [tab]);
+
   function go(t) {
     select(t);
     scroll.current?.scrollTo({ y: 0, animated: false });
@@ -522,6 +599,7 @@ export default function App() {
                     onDepth={navigateDetail}
                     apiUrl={apiUrl}
                     bans={bans}
+                    onRecordPrediction={handleRecordPrediction}
                     onPrefillProp={(prefill) => {
                       edit({ ...empty, ...prefill, verified: false });
                     }}
@@ -579,6 +657,13 @@ export default function App() {
 
                 {tab === "Settings" && (
                   <>
+                    <PredictionHistoryCard
+                      history={predictionHistory}
+                      syncing={syncingHistory}
+                      syncError={historySyncError}
+                      onSync={syncPredictionHistory}
+                      onOpenSheet={() => setHistorySheetOpen(true)}
+                    />
                     <Card>
                       <T display bold size={20}>
                         Appearance
@@ -836,6 +921,13 @@ export default function App() {
                 state={updateState}
                 onClose={closeUpdateSheet}
                 onApplying={onApplyingUpdate}
+              />
+              <PredictionHistorySheet
+                visible={historySheetOpen}
+                history={predictionHistory}
+                syncing={syncingHistory}
+                onSync={syncPredictionHistory}
+                onClose={() => setHistorySheetOpen(false)}
               />
             </View>
           </KeyboardAvoidingView>

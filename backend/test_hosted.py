@@ -251,6 +251,15 @@ class Hosted(unittest.TestCase):
             r2 = self.client.post('/matchup', json={'home_id': 1, 'away_id': 2, 'tip': '2026-12-22T00:00:00Z', 'refresh': True})
             self.assertEqual(r2.status_code, 200)
             self.assertEqual(mp.call_args.kwargs.get('refresh'), True)
+        with patch('app.recent_results', return_value={'results': [{'gameId': '0022600500', 'winnerTricode': 'BOS'}], 'asOf': '2026-12-29T00:00:00+00:00'}) as rr:
+            r = self.client.post('/results', json={'dates': ['2026-12-28']})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers.get('cache-control'), 'no-store')
+            self.assertEqual(r.json()['results'][0]['winnerTricode'], 'BOS')
+            self.assertEqual(rr.call_args.kwargs['dates'], ['2026-12-28'])
+            self.assertEqual(self.client.post('/results', json={'dates': ['bad-date']}).status_code, 400)
+            self.assertEqual(self.client.post('/results', json={'dates': [f'2026-12-{i:02d}' for i in range(1, 16)]}).status_code, 400)
+            self.assertEqual(self.client.post('/results', json={'extra': 1}).status_code, 400)
         with patch('app.chat', return_value={'reply': 'Answer', 'citations': [], 'model': 'deepseek-flash', 'searched': False}):
             r = self.client.post('/chat', json={'message': 'Compare BOS and NYK', 'history': [{'role': 'user', 'content': 'Hi'}], 'context': {'note': 'x' * 5000}, 'search': False})
             self.assertEqual(r.status_code, 200)
@@ -718,3 +727,78 @@ class Hosted(unittest.TestCase):
         fourth = app.suggest_parlay(games, bans=['Banned Star'], now=now, refresh=True)
         self.assertEqual(send.call_count, 3)
         self.assertFalse(fourth['cached'])
+
+    def test_recent_results_returns_completed_games_without_deepseek(self):
+        import espn
+
+        fake_sb_dec28 = {
+            'events': [
+                {
+                    'id': '401810001',
+                    'date': '2026-12-29T01:00Z',
+                    'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'away', 'team': {'abbreviation': 'BOS'}, 'score': '114'},
+                            {'homeAway': 'home', 'team': {'abbreviation': 'LAL'}, 'score': '108'},
+                        ]
+                    }],
+                },
+                {
+                    'id': '401810002',
+                    'date': '2026-12-29T03:00Z',
+                    'status': {'type': {'completed': False, 'shortDetail': 'Q3 4:12'}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'away', 'team': {'abbreviation': 'DEN'}, 'score': '82'},
+                            {'homeAway': 'home', 'team': {'abbreviation': 'PHX'}, 'score': '79'},
+                        ]
+                    }],
+                },
+                {
+                    'id': '401810003',
+                    'date': '2026-12-29T02:00Z',
+                    'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'away', 'team': {'abbreviation': 'NYK'}, 'score': '100'},
+                            {'homeAway': 'home', 'team': {'abbreviation': 'MIA'}, 'score': '100'},
+                        ]
+                    }],
+                },
+            ]
+        }
+        now = datetime(2026, 12, 29, 7, 0, tzinfo=timezone.utc)
+        with patch('espn._get_json', return_value=fake_sb_dec28), \
+             patch('app.ask') as mock_ask:
+            res = app.recent_results(dates=['2026-12-28'], now=now)
+        mock_ask.assert_not_called()
+        self.assertEqual(len(res['results']), 1)
+        item = res['results'][0]
+        self.assertEqual(item['gameId'], '401810001')
+        self.assertEqual(item['date'], '2026-12-28')
+        self.assertEqual(item['away'], {'tricode': 'BOS', 'score': 114})
+        self.assertEqual(item['home'], {'tricode': 'LAL', 'score': 108})
+        self.assertEqual(item['winnerTricode'], 'BOS')
+        self.assertTrue(res['asOf'].startswith('2026-12-29T07:00:00'))
+
+        # Verify espn.completed_games deduplicates and respects normalized abbreviations
+        fake_ny = {
+            'events': [{
+                'id': '401810004',
+                'date': '2026-12-28T00:30Z',
+                'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                'competitions': [{
+                    'competitors': [
+                        {'homeAway': 'away', 'team': {'abbreviation': 'NY'}, 'score': '99'},
+                        {'homeAway': 'home', 'team': {'abbreviation': 'GS'}, 'score': '104'},
+                    ]
+                }],
+            }]
+        }
+        with patch('espn._get_json', return_value=fake_ny):
+            out = espn.completed_games(dates=['2026-12-27', '2026-12-27'], now=now)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]['away']['tricode'], 'NYK')
+        self.assertEqual(out[0]['home']['tricode'], 'GSW')
+        self.assertEqual(out[0]['winnerTricode'], 'GSW')

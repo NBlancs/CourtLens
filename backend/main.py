@@ -19,7 +19,7 @@ if not os.getenv('VERCEL'):
     from dotenv import load_dotenv
     load_dotenv(Path(__file__).with_name('.env'))
 
-PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule', 'matchup')
+PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule', 'matchup', 'results')
 
 
 def parse_origins(raw):
@@ -92,6 +92,21 @@ def valid_body(action, body):
         if body.get('refresh') is not None and not isinstance(body.get('refresh'), bool):
             return False
         return True
+    if action == 'results':
+        if not set(body.keys()) <= {'dates'}:
+            return False
+        dates = body.get('dates')
+        if dates is not None:
+            if not isinstance(dates, list) or len(dates) > 14:
+                return False
+            for d in dates:
+                if not isinstance(d, str) or len(d) != 10:
+                    return False
+                try:
+                    datetime.strptime(d, '%Y-%m-%d')
+                except ValueError:
+                    return False
+        return True
     if action == 'matchup':
         if len(body) > 5 or not set(body.keys()) <= {'home_id', 'away_id', 'season', 'tip', 'refresh'}:
             return False
@@ -112,7 +127,7 @@ def valid_body(action, body):
 
 
 @app.post('/{action}')
-def execute(action: Literal['stats','report','forecast','teams','roster','player','schedule','matchup','chat','parlay'], body: dict,
+def execute(action: Literal['stats','report','forecast','teams','roster','player','schedule','matchup','chat','parlay','results'], body: dict,
             authorization: str = Header(default='')):
     is_public = action in PUBLIC_ACTIONS
     if (not is_public or (action == 'matchup' and body.get('tip'))) and require_access_token():

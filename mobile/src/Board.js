@@ -96,6 +96,7 @@ export default function Board({
   bans = [],
   onPrefillProp,
   onAskPlayer,
+  onRecordPrediction,
 }) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
@@ -166,6 +167,9 @@ export default function Board({
       const saved = cache[boardCacheKey(g)];
       if (saved && saved.status === "ready" && saved.data) {
         next[k] = { status: "ready", data: saved.data, cached: true };
+        if (saved.data?.prediction?.predictedWinner?.tricode) {
+          onRecordPrediction?.(g, saved.data);
+        }
       }
     }
     return next;
@@ -313,6 +317,7 @@ export default function Board({
                 };
                 cacheRef.current = updatedCache;
                 saveBoardCache(updatedCache);
+                onRecordPrediction?.(g, data);
                 latestForecasts[k] = {
                   status: "ready",
                   data,

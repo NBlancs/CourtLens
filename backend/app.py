@@ -235,6 +235,13 @@ def league_schedule(now=None):
 
     return dict(date=board_date,season=season,games=games)
 
+def recent_results(dates=None, now=None):
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    results = espn.completed_games(dates=dates, now=now)
+    return dict(results=results, asOf=now.isoformat())
+
 def compute_matchup_prediction(home_team,away_team,home_players,away_players):
     clamp=lambda x:max(-1.0,min(1.0,float(x)))
     f=lambda d,k,default=0.0:float(d.get(k) if d.get(k) is not None else default)

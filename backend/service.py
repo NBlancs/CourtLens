@@ -8,7 +8,7 @@ import app
 
 sessions = {}
 pairing = secrets.token_urlsafe(9)
-PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule', 'matchup')
+PUBLIC_ACTIONS = ('teams', 'roster', 'player', 'schedule', 'matchup', 'results')
 
 
 def team_ids():
@@ -31,6 +31,8 @@ def handle(action, body, now, sessions=sessions):
         return app.player_detail(body['player_id'], season)
     if action == 'schedule':
         return app.league_schedule()
+    if action == 'results':
+        return app.recent_results(dates=body.get('dates'), now=now)
     if action == 'matchup':
         season = body.get('season') or app.current_season(now)
         if body.get('refresh'):

@@ -436,3 +436,138 @@ test("Board Suggested Parlay helpers, cache keys, and UI contracts", () => {
   assert.doesNotMatch(boardSrc, /Sparkles/);
   assert.match(read("App"), /<Board[\s\S]*?bans=\{bans\}/);
 });
+
+test("Prediction history helpers track, settle, summarize, filter, and enforce UI contracts", () => {
+  const {
+    recordPrediction,
+    settlePredictionHistory,
+    predictionHistoryStats,
+    filterPredictionHistory,
+    pendingResultDates,
+  } = require("../src/presentation");
+
+  // Record upcoming game projection
+  const game1 = {
+    gameId: "401810001",
+    date: "2026-12-28",
+    tipUtc: "2026-12-29T01:00:00Z",
+    away: { tricode: "BOS" },
+    home: { tricode: "LAL" },
+  };
+  const forecast1 = {
+    prediction: {
+      predictedWinner: { tricode: "BOS", name: "Boston Celtics" },
+      marginEstimate: -5.2,
+      confidence: "Moderate Lean",
+    },
+  };
+  let hist = recordPrediction([], game1, forecast1, "2026-12-28T20:00:00Z");
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0].status, "pending");
+  assert.equal(hist[0].predictedWinner, "BOS");
+
+  // Record second game (will be settled via away/home + ±1 day fallback)
+  const game2 = {
+    gameId: "0022600999",
+    date: "2026-12-27",
+    tipUtc: "2026-12-28T00:30:00Z",
+    away: { tricode: "NYK" },
+    home: { tricode: "MIA" },
+  };
+  const forecast2 = {
+    prediction: {
+      predictedWinner: { tricode: "NYK", name: "New York Knicks" },
+      marginEstimate: 2.1,
+      confidence: "Toss-Up",
+    },
+  };
+  hist = recordPrediction(hist, game2, forecast2, "2026-12-27T18:00:00Z");
+  assert.equal(hist.length, 2);
+
+  // Pending dates include dates of unsettled games
+  const dates = pendingResultDates(hist);
+  assert.ok(dates.includes("2026-12-28"));
+  assert.ok(dates.includes("2026-12-27"));
+
+  // Pending-only stats show null winRate
+  const pendingStats = predictionHistoryStats(hist);
+  assert.equal(pendingStats.winRate, null);
+  assert.equal(pendingStats.hits, 0);
+  assert.equal(pendingStats.misses, 0);
+  assert.equal(pendingStats.pending, 2);
+
+  // Empty stats
+  assert.deepEqual(predictionHistoryStats([]), {
+    total: 0,
+    settled: 0,
+    hits: 0,
+    misses: 0,
+    pending: 0,
+    winRate: null,
+  });
+
+  // Settle game1 by gameId (HIT) and game2 by away/home ±1 day fallback (MISS)
+  const settled = settlePredictionHistory(hist, [
+    {
+      gameId: "401810001",
+      date: "2026-12-28",
+      away: { tricode: "BOS", score: 114 },
+      home: { tricode: "LAL", score: 108 },
+      winnerTricode: "BOS",
+    },
+    {
+      gameId: "401810777",
+      date: "2026-12-28",
+      away: { tricode: "NYK", score: 99 },
+      home: { tricode: "MIA", score: 104 },
+      winnerTricode: "MIA",
+    },
+  ]);
+
+  const g1 = settled.find((e) => e.gameId === "401810001");
+  const g2 = settled.find((e) => e.gameId === "0022600999");
+  assert.equal(g1.status, "hit");
+  assert.equal(g1.awayScore, 114);
+  assert.equal(g1.homeScore, 108);
+  assert.equal(g2.status, "miss");
+  assert.equal(g2.actualWinner, "MIA");
+
+  // Re-recording an already settled game preserves its settled result
+  const rerecorded = recordPrediction(settled, game1, {
+    prediction: { predictedWinner: { tricode: "LAL" } },
+  });
+  assert.equal(rerecorded.find((e) => e.gameId === "401810001").status, "hit");
+  assert.equal(rerecorded.find((e) => e.gameId === "401810001").predictedWinner, "BOS");
+
+  const stats = predictionHistoryStats(settled);
+  assert.equal(stats.hits, 1);
+  assert.equal(stats.misses, 1);
+  assert.equal(stats.settled, 2);
+  assert.equal(stats.winRate, 50);
+
+  assert.equal(filterPredictionHistory(settled, "All").length, 2);
+  assert.equal(filterPredictionHistory(settled, "Hits").length, 1);
+  assert.equal(filterPredictionHistory(settled, "Misses").length, 1);
+
+  // Source contracts for PredictionHistory.js, Board.js, and App.js
+  const phSrc = read("src/PredictionHistory");
+  for (const token of [
+    "useTheme",
+    "PREDICTION HISTORY",
+    "WIN RATE",
+    "HITS",
+    "MISSES",
+    "View full history",
+    "Sync results",
+    "All",
+    "Hits",
+    "Misses",
+    "Past accuracy is not a guarantee",
+  ])
+    assert.ok(phSrc.includes(token), `PredictionHistory.js missing ${token}`);
+  assert.doesNotMatch(phSrc, /color:\s*"white"|backgroundColor:\s*"white"/);
+
+  assert.ok(read("src/Board").includes("onRecordPrediction"), "Board.js must invoke onRecordPrediction");
+  assert.ok(read("App").includes("PredictionHistoryCard"), "App.js must render PredictionHistoryCard");
+  assert.ok(read("App").includes("PredictionHistorySheet"), "App.js must render PredictionHistorySheet");
+});
