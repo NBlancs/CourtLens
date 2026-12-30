@@ -62,3 +62,23 @@ export const savePredictionHistory = (entries) => {
     );
   } catch {}
 };
+
+export const readParlayHistory = () => {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem("courtlens-parlay-history") || "[]",
+    );
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveParlayHistory = (entries) => {
+  try {
+    localStorage.setItem(
+      "courtlens-parlay-history",
+      JSON.stringify(Array.isArray(entries) ? entries : []),
+    );
+  } catch {}
+};

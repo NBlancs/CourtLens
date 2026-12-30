@@ -907,4 +907,190 @@ test("Prediction history settles UTC-dated legacy entries, derives ET slate date
   assert.ok(statsSrc.includes("onRecordPrediction"), "Stats.js must invoke onRecordPrediction");
 });
 
+test("Parlay history helpers track, settle, summarize, filter, and enforce UI contracts", () => {
+  const {
+    recordParlayPrediction,
+    settleParlayHistory,
+    parlayHistoryStats,
+    filterParlayHistory,
+    pendingParlayDates,
+  } = require("../src/presentation");
+
+  const games = [
+    {
+      gameId: "401910101",
+      tipUtc: "2026-12-30T00:30:00Z",
+      away: { tricode: "NY" },
+      home: { tricode: "GS" },
+    },
+    {
+      gameId: "401910102",
+      tipUtc: "2026-12-30T01:30:00Z",
+      away: { tricode: "LAL" },
+      home: { tricode: "DAL" },
+    },
+    {
+      gameId: "401910103",
+      tipUtc: "2026-12-30T02:00:00Z",
+      away: { tricode: "BOS" },
+      home: { tricode: "MIA" },
+    },
+  ];
+
+  // 1. Ignores parlays with fewer than 2 legs
+  assert.deepEqual(
+    recordParlayPrediction([], { nbaDate: "2026-12-29", legs: [{ player: "Stephen Curry", team: "GS", opponent: "NY", market: "PTS", side: "Over", line: 24.5 }] }, games, "2026-12-29T20:00:00Z"),
+    [],
+  );
+
+  // 2. Records 2-leg and 3-leg parlays with alias normalization and deterministic deduplication
+  const parlay2 = {
+    nbaDate: "2026-12-29",
+    summary: "Two strong leans across distinct matchups.",
+    legs: [
+      { player: "Stephen Curry", team: "GS", opponent: "NY", market: "PTS", side: "Over", line: 24.5, confidence: "Strong Lean" },
+      { player: "Luka Doncic", team: "DAL", opponent: "LAL", market: "AST", side: "At least", line: 8, confidence: "Moderate Lean" },
+    ],
+  };
+  let hist = recordParlayPrediction([], parlay2, games, "2026-12-29T20:00:00Z");
+  assert.equal(hist.length, 1);
+  assert.equal(hist[0].date, "2026-12-29");
+  assert.equal(hist[0].status, "pending");
+  assert.equal(hist[0].legs[0].team, "GSW");
+  assert.equal(hist[0].legs[0].opponent, "NYK");
+  assert.equal(hist[0].legs[0].gameId, "401910101");
+  assert.equal(hist[0].legs[1].gameId, "401910102");
+
+  // Re-recording the exact same parlay deduplicates by parlayId
+  const deduped = recordParlayPrediction(hist, parlay2, games, "2026-12-29T20:05:00Z");
+  assert.equal(deduped.length, 1);
+
+  // 3-leg parlay on a different date
+  const parlay3 = {
+    nbaDate: "2026-12-28",
+    legs: [
+      { player: "P.J. Washington", team: "DAL", opponent: "LAL", market: "REB", side: "Under", line: 8.5 },
+      { player: "Jalen Brunson", team: "NYK", opponent: "GSW", market: "PTS", side: "Over", line: 25.5 },
+      { player: "Jayson Tatum", team: "BOS", opponent: "MIA", market: "PTS", side: "At least", line: 25 },
+    ],
+  };
+  hist = recordParlayPrediction(hist, parlay3, games, "2026-12-28T20:00:00Z");
+  assert.equal(hist.length, 2);
+
+  // pendingParlayDates returns unique sorted dates capped at 14
+  const pDates = pendingParlayDates(hist);
+  assert.deepEqual(pDates.includes("2026-12-28"), true);
+  assert.deepEqual(pDates.includes("2026-12-29"), true);
+  assert.ok(pendingParlayDates(Array.from({ length: 20 }, (_, i) => ({
+    parlayId: `p${i}`,
+    date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+    status: "pending",
+    legs: [],
+  }))).length <= 14);
+
+  // 3. settleParlayHistory handles diacritics, punctuation, Over/Under/At least, push, void/DNP
+  const results = [
+    {
+      gameId: "401910101",
+      date: "2026-12-29",
+      tipUtc: "2026-12-30T00:30:00Z",
+      away: { tricode: "NYK", score: 105 },
+      home: { tricode: "GSW", score: 112 },
+      players: [
+        { name: "Stephen Curry", team: "GSW", PTS: 31, REB: 5, AST: 6, MIN: 33, didNotPlay: false },
+        { name: "Jalen Brunson", team: "NYK", PTS: 22, REB: 3, AST: 7, MIN: 34, didNotPlay: false },
+      ],
+    },
+    {
+      gameId: "401910102",
+      date: "2026-12-29",
+      tipUtc: "2026-12-30T01:30:00Z",
+      away: { tricode: "LAL", score: 101 },
+      home: { tricode: "DAL", score: 110 },
+      players: [
+        { name: "Luka Dončić", team: "DAL", PTS: 29, REB: 9, AST: 10, MIN: 36, didNotPlay: false },
+        { name: "PJ Washington", team: "DAL", PTS: 14, REB: 6, AST: 2, MIN: 28, didNotPlay: false },
+      ],
+    },
+    {
+      gameId: "401910103",
+      date: "2026-12-28",
+      tipUtc: "2026-12-30T02:00:00Z",
+      away: { tricode: "BOS", score: 115 },
+      home: { tricode: "MIA", score: 102 },
+      players: [
+        { name: "Jayson Tatum", team: "BOS", PTS: 0, REB: 0, AST: 0, MIN: 0, didNotPlay: true },
+      ],
+    },
+  ];
+  const settled = settleParlayHistory(hist, results);
+  const byDate = Object.fromEntries(settled.map((p) => [p.date, p]));
+  assert.equal(byDate["2026-12-29"].status, "hit");
+  assert.equal(byDate["2026-12-29"].legs[0].status, "hit");
+  assert.equal(byDate["2026-12-29"].legs[0].actual, 31);
+  assert.equal(byDate["2026-12-29"].legs[1].status, "hit");
+  assert.equal(byDate["2026-12-29"].legs[1].actual, 10);
+
+  // Jalen Brunson scored 22 < 25.5 so 3-leg parlay misses even with Tatum DNP void
+  assert.equal(byDate["2026-12-28"].status, "miss");
+  assert.equal(byDate["2026-12-28"].legs[0].status, "hit"); // PJ Washington Under 8.5 REB -> 6
+  assert.equal(byDate["2026-12-28"].legs[1].status, "miss"); // Brunson Over 25.5 PTS -> 22
+  assert.equal(byDate["2026-12-28"].legs[2].status, "void"); // Tatum DNP
+
+  // Same reference returned when nothing changes
+  assert.equal(settleParlayHistory(settled, results), settled);
+
+  // All-void/push parlay settles as "void" and is excluded from winRate denominator
+  const allVoidParlay = recordParlayPrediction([], {
+    nbaDate: "2026-12-28",
+    legs: [
+      { player: "Jayson Tatum", team: "BOS", opponent: "MIA", market: "PTS", side: "Over", line: 24.5 },
+      { player: "Stephen Curry", team: "GSW", opponent: "NYK", market: "PTS", side: "Over", line: 31 },
+    ],
+  }, games, "2026-12-28T18:00:00Z");
+  const allVoidSettled = settleParlayHistory(allVoidParlay, results);
+  assert.equal(allVoidSettled[0].status, "void");
+  assert.equal(allVoidSettled[0].legs[0].status, "void");
+  assert.equal(allVoidSettled[0].legs[1].status, "push");
+
+  // 4. Stats and filtering
+  const combined = [...settled, ...allVoidSettled];
+  const stats = parlayHistoryStats(combined);
+  assert.equal(stats.hits, 1);
+  assert.equal(stats.misses, 1);
+  assert.equal(stats.voided, 1);
+  assert.equal(stats.pending, 0);
+  assert.equal(stats.settled, 2);
+  assert.equal(stats.winRate, 50);
+
+  assert.equal(filterParlayHistory(combined, "All").length, 2);
+  assert.equal(filterParlayHistory(combined, "Hits").length, 1);
+  assert.equal(filterParlayHistory(combined, "Misses").length, 1);
+  assert.deepEqual(filterParlayHistory(combined, "All").map((p) => p.date), ["2026-12-29", "2026-12-28"]);
+
+  // 5. Storage & UI contracts
+  const storageSrc = read("src/storage");
+  const storageWebSrc = read("src/storage.web");
+  assert.ok(storageSrc.includes("readParlayHistory"), "storage.js must export readParlayHistory");
+  assert.ok(storageSrc.includes("saveParlayHistory"), "storage.js must export saveParlayHistory");
+  assert.ok(storageWebSrc.includes("readParlayHistory"), "storage.web.js must export readParlayHistory");
+  assert.ok(storageWebSrc.includes("saveParlayHistory"), "storage.web.js must export saveParlayHistory");
+
+  const phSrc = read("src/ParlayHistory");
+  assert.doesNotMatch(phSrc, /tone="neutral"/);
+  const badgeTags = phSrc.match(/<Badge\b[^>]*>/g) || [];
+  assert.ok(badgeTags.length >= 2, "Expected at least 2 Badge usages in ParlayHistory.js");
+  for (const tag of badgeTags) {
+    assert.ok(tag.includes("label="), `Badge missing label prop: ${tag}`);
+  }
+
+  const appSrc = read("App");
+  assert.ok(appSrc.includes("ParlayHistoryCard"), "App.js must render ParlayHistoryCard");
+  assert.ok(appSrc.includes("ParlayHistorySheet"), "App.js must render ParlayHistorySheet");
+  assert.match(appSrc, /<Board[\s\S]*?onRecordParlay=/);
+
+  const boardSrc = read("src/Board");
+  assert.ok(boardSrc.includes("onRecordParlay"), "Board.js must invoke onRecordParlay");
+});
+
 

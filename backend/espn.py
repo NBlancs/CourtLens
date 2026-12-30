@@ -525,7 +525,69 @@ def matchup_snapshot(ids, season=None):
     ]
 
 
-def completed_games(dates=None, now=None, days_back=7):
+def _parse_minutes(val):
+    s = str(val or '').strip()
+    if not s or s == '--':
+        return 0.0
+    if ':' in s:
+        parts = s.split(':', 1)
+        try:
+            return round(float(parts[0]) + float(parts[1]) / 60.0, 2)
+        except ValueError:
+            return 0.0
+    try:
+        return round(float(s), 2)
+    except ValueError:
+        return 0.0
+
+
+def game_box_score(game_id):
+    gid = str(game_id or '').strip()
+    if not gid:
+        return []
+    try:
+        payload = _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/summary?event={gid}')
+    except Exception:
+        return []
+    teams_data = (payload.get('boxscore') or {}).get('players') or ()
+    out = []
+    for team_entry in teams_data:
+        if not isinstance(team_entry, dict):
+            continue
+        team_code = nba_abbr((team_entry.get('team') or {}).get('abbreviation'))
+        for stat_block in (team_entry.get('statistics') or ()):
+            if not isinstance(stat_block, dict):
+                continue
+            names = stat_block.get('names') or ()
+            idx = {str(n).upper(): i for i, n in enumerate(names)}
+            for ath in (stat_block.get('athletes') or ()):
+                if not isinstance(ath, dict):
+                    continue
+                athlete = ath.get('athlete') or {}
+                name = str(athlete.get('displayName') or athlete.get('fullName') or '').strip()
+                if not name:
+                    continue
+                vals = ath.get('stats') or ()
+
+                def _stat(label, default='0'):
+                    i = idx.get(label)
+                    return vals[i] if i is not None and i < len(vals) else default
+
+                mins = _parse_minutes(_stat('MIN', '0')) if vals else 0.0
+                dnp = bool(ath.get('didNotPlay')) or mins <= 0.0 or not vals
+                out.append(dict(
+                    name=name,
+                    team=team_code,
+                    PTS=int(round(_num(_stat('PTS', '0')))) if vals else 0,
+                    REB=int(round(_num(_stat('REB', '0')))) if vals else 0,
+                    AST=int(round(_num(_stat('AST', '0')))) if vals else 0,
+                    MIN=mins,
+                    didNotPlay=dnp,
+                ))
+    return out
+
+
+def completed_games(dates=None, now=None, days_back=7, include_players=False):
     now = now or datetime.now(timezone.utc)
     if dates is not None:
         normalized = []
@@ -610,4 +672,10 @@ def completed_games(dates=None, now=None, days_back=7):
                     results.append(item)
 
     results.sort(key=lambda g: (g.get('date') or '', g.get('tipUtc') or ''), reverse=True)
+    if include_players and results:
+        subset = results[:24]
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            box_scores = list(pool.map(lambda g: game_box_score(g['gameId']), subset))
+        for item, players in zip(subset, box_scores):
+            item['players'] = players
     return results

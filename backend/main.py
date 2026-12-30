@@ -93,7 +93,9 @@ def valid_body(action, body):
             return False
         return True
     if action == 'results':
-        if not set(body.keys()) <= {'dates'}:
+        if not set(body.keys()) <= {'dates', 'includePlayers'}:
+            return False
+        if body.get('includePlayers') is not None and not isinstance(body.get('includePlayers'), bool):
             return False
         dates = body.get('dates')
         if dates is not None:

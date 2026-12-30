@@ -99,6 +99,7 @@ export default function Board({
   onAskPlayer,
   onRecordPrediction,
   onSettlePredictions,
+  onRecordParlay,
 }) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
@@ -190,6 +191,9 @@ export default function Board({
       setParlay({ ...saved.data, cached: true });
       setParlayError("");
       setParlayBusy(false);
+      if (saved.data?.legs?.length >= 2) {
+        onRecordParlay?.(saved.data, upcomingGames);
+      }
       return;
     }
     const pReqId = ++parlayRequestRef.current;
@@ -210,6 +214,9 @@ export default function Board({
       parlayCacheRef.current = updated;
       saveParlayCache(updated);
       setParlay(data);
+      if (data?.legs?.length >= 2) {
+        onRecordParlay?.(data, upcomingGames);
+      }
     } catch (e) {
       if (pReqId === parlayRequestRef.current) {
         setParlayError(

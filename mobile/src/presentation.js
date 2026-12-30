@@ -614,6 +614,265 @@ function groupTeamsByConference(teams) {
   ].filter((group) => group.teams.length > 0);
 }
 
+function _normPlayerName(name) {
+  return String(name || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[.’'"]/g, "")
+    .replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function _evalParlayLeg(leg, actual, didNotPlay) {
+  if (didNotPlay) return "void";
+  if (typeof actual !== "number" || !Number.isFinite(actual)) return "pending";
+  const line = Number(leg?.line);
+  if (!Number.isFinite(line)) return "pending";
+  const side = String(leg?.side || "Over");
+  if (side === "At least") return actual >= line ? "hit" : "miss";
+  if (side === "Under") {
+    if (actual < line) return "hit";
+    if (actual > line) return "miss";
+    return "push";
+  }
+  if (actual > line) return "hit";
+  if (actual < line) return "miss";
+  return "push";
+}
+
+function recordParlayPrediction(history, parlay, games = [], savedAt) {
+  const list = Array.isArray(history) ? history : [];
+  const rawLegs = Array.isArray(parlay?.legs) ? parlay.legs : [];
+  if (rawLegs.length < 2) return list;
+
+  const gameList = Array.isArray(games) ? games : [];
+  const findGame = (team, opponent) =>
+    gameList.find((g) => {
+      const a = _normTeamCode(g?.away?.tricode);
+      const h = _normTeamCode(g?.home?.tricode);
+      return (a === team && h === opponent) || (a === opponent && h === team);
+    }) || null;
+
+  const legs = rawLegs
+    .map((l) => {
+      const player = String(l?.player || "").trim();
+      const team = _normTeamCode(l?.team);
+      const opponent = _normTeamCode(l?.opponent);
+      const market = String(l?.market || "").trim().toUpperCase();
+      const side = String(l?.side || "").trim();
+      const line = Number(l?.line);
+      if (!player || !team || !opponent || !market || !side || !Number.isFinite(line)) {
+        return null;
+      }
+      const matchedGame = findGame(team, opponent);
+      return {
+        player,
+        team,
+        opponent,
+        market,
+        side,
+        line,
+        confidence: String(l?.confidence || "").trim(),
+        availability: String(l?.availability || "").trim(),
+        reason: String(l?.reason || "").trim(),
+        gameId: matchedGame?.gameId ? String(matchedGame.gameId) : "",
+        tipUtc: matchedGame?.tipUtc ? String(matchedGame.tipUtc) : "",
+        status: "pending",
+        actual: null,
+      };
+    })
+    .filter(Boolean);
+
+  if (legs.length < 2) return list;
+
+  const slateDate =
+    _dateStr(parlay?.nbaDate) ||
+    _nbaSlateDate(legs.find((l) => l.tipUtc)?.tipUtc) ||
+    _dateStr(savedAt || new Date().toISOString());
+
+  const legSig = legs
+    .map(
+      (l) =>
+        `${_normPlayerName(l.player)}:${l.market}:${l.side.toLowerCase()}:${l.line}`,
+    )
+    .sort()
+    .join("|");
+  const parlayId = `${slateDate}|${legSig}`;
+
+  if (list.some((e) => e?.parlayId === parlayId)) return list;
+
+  const entry = {
+    parlayId,
+    date: slateDate,
+    summary: String(parlay?.summary || "").trim(),
+    savedAt: savedAt || new Date().toISOString(),
+    status: "pending",
+    settledAt: null,
+    legs,
+  };
+  return [entry, ...list].slice(0, 100);
+}
+
+function settleParlayHistory(history, results) {
+  const list = Array.isArray(history) ? history : [];
+  const completed = Array.isArray(results) ? results : [];
+  if (!list.length || !completed.length) return list;
+
+  const byId = new Map();
+  for (const r of completed) {
+    if (r?.gameId && Array.isArray(r?.players) && r.players.length) {
+      byId.set(String(r.gameId), r);
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  let changed = false;
+  const next = list.map((parlay) => {
+    if (!parlay || (parlay.status && parlay.status !== "pending")) return parlay;
+    const legs = Array.isArray(parlay.legs) ? parlay.legs : [];
+    if (!legs.length) return parlay;
+
+    let legChanged = false;
+    const updatedLegs = legs.map((leg) => {
+      if (leg.status && leg.status !== "pending") return leg;
+      const legTeam = _normTeamCode(leg.team);
+      const legOpp = _normTeamCode(leg.opponent);
+      const legSlate = _nbaSlateDate(leg.tipUtc) || _dateStr(parlay.date);
+      let game = leg.gameId ? byId.get(String(leg.gameId)) : null;
+      if (!game) {
+        game = completed.find((r) => {
+          if (!Array.isArray(r?.players) || !r.players.length) return false;
+          const ra = _normTeamCode(r?.away?.tricode);
+          const rh = _normTeamCode(r?.home?.tricode);
+          const samePair =
+            (ra === legTeam && rh === legOpp) ||
+            (ra === legOpp && rh === legTeam);
+          if (!samePair) return false;
+          const legTipMs = Date.parse(leg.tipUtc || "");
+          const resTipMs = Date.parse(r?.tipUtc || "");
+          if (Number.isFinite(legTipMs) && Number.isFinite(resTipMs)) {
+            return Math.abs(legTipMs - resTipMs) <= 18 * 3600000;
+          }
+          return legSlate ? _daysApart(r?.date, legSlate) <= 1 : true;
+        });
+      }
+      if (!game || !Array.isArray(game.players)) return leg;
+
+      const targetName = _normPlayerName(leg.player);
+      const statRow = game.players.find(
+        (p) => _normPlayerName(p?.name) === targetName,
+      );
+      if (!statRow) return leg;
+
+      const dnp = Boolean(statRow.didNotPlay);
+      const rawVal = statRow[String(leg.market || "").toUpperCase()];
+      const actual = dnp
+        ? null
+        : rawVal === null || rawVal === undefined || rawVal === ""
+          ? null
+          : Number(rawVal);
+      const nextStatus = _evalParlayLeg(
+        leg,
+        Number.isFinite(actual) ? actual : null,
+        dnp,
+      );
+      if (nextStatus === "pending") return leg;
+
+      legChanged = true;
+      return {
+        ...leg,
+        status: nextStatus,
+        actual: Number.isFinite(actual) ? actual : null,
+      };
+    });
+
+    const statuses = updatedLegs.map((l) => l.status || "pending");
+    let nextParlayStatus = "pending";
+    if (statuses.every((s) => s !== "pending")) {
+      if (statuses.includes("miss")) nextParlayStatus = "miss";
+      else if (statuses.includes("hit")) nextParlayStatus = "hit";
+      else nextParlayStatus = "void";
+    }
+
+    if (!legChanged && nextParlayStatus === (parlay.status || "pending")) {
+      return parlay;
+    }
+    changed = true;
+    return {
+      ...parlay,
+      legs: updatedLegs,
+      status: nextParlayStatus,
+      settledAt: nextParlayStatus !== "pending" ? nowIso : parlay.settledAt,
+    };
+  });
+
+  return changed ? next : list;
+}
+
+function parlayHistoryStats(history) {
+  const list = Array.isArray(history) ? history : [];
+  let hits = 0;
+  let misses = 0;
+  let pending = 0;
+  let voided = 0;
+  for (const e of list) {
+    if (e?.status === "hit") hits += 1;
+    else if (e?.status === "miss") misses += 1;
+    else if (e?.status === "void") voided += 1;
+    else pending += 1;
+  }
+  const settled = hits + misses;
+  return {
+    total: list.length,
+    settled,
+    hits,
+    misses,
+    pending,
+    voided,
+    winRate: settled > 0 ? Math.round((hits / settled) * 1000) / 10 : null,
+  };
+}
+
+function filterParlayHistory(history, filter = "All") {
+  const settled = (Array.isArray(history) ? history : []).filter(
+    (e) => e?.status === "hit" || e?.status === "miss",
+  );
+  const f = String(filter || "All").toLowerCase();
+  const filtered = f.startsWith("hit")
+    ? settled.filter((e) => e.status === "hit")
+    : f.startsWith("miss")
+      ? settled.filter((e) => e.status === "miss")
+      : settled;
+  return filtered.slice().sort((a, b) => {
+    const ad = String(a.date || "");
+    const bd = String(b.date || "");
+    if (bd !== ad) return bd.localeCompare(ad);
+    return String(b.settledAt || b.savedAt || "").localeCompare(
+      String(a.settledAt || a.savedAt || ""),
+    );
+  });
+}
+
+function pendingParlayDates(history) {
+  const list = Array.isArray(history) ? history : [];
+  const seen = new Set();
+  for (const e of list) {
+    if (!e?.status || e.status === "pending") {
+      const ds = _dateStr(e?.date || e?.savedAt);
+      if (ds.length === 10) {
+        seen.add(ds);
+      }
+      for (const leg of Array.isArray(e?.legs) ? e.legs : []) {
+        const slate = _nbaSlateDate(leg?.tipUtc);
+        if (slate.length === 10) seen.add(slate);
+      }
+    }
+  }
+  return Array.from(seen).sort().slice(-14);
+}
+
 module.exports = {
   draftErrors,
   recentRows,
@@ -638,6 +897,11 @@ module.exports = {
   predictionHistoryStats,
   filterPredictionHistory,
   pendingResultDates,
+  recordParlayPrediction,
+  settleParlayHistory,
+  parlayHistoryStats,
+  filterParlayHistory,
+  pendingParlayDates,
   teamConference,
   filterTeamsByConference,
   groupTeamsByConference,

@@ -77,3 +77,22 @@ export const savePredictionHistory = (entries) => {
     );
   } catch {}
 };
+
+export const readParlayHistory = () => {
+  try {
+    const f = new File(Paths.document, "courtlens-parlay-history.json");
+    if (!f.exists) return [];
+    const parsed = JSON.parse(f.textSync() || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveParlayHistory = (entries) => {
+  try {
+    new File(Paths.document, "courtlens-parlay-history.json").write(
+      JSON.stringify(Array.isArray(entries) ? entries : []),
+    );
+  } catch {}
+};

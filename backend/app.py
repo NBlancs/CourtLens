@@ -235,11 +235,11 @@ def league_schedule(now=None):
 
     return dict(date=board_date,season=season,games=games)
 
-def recent_results(dates=None, now=None):
+def recent_results(dates=None, now=None, include_players=False):
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
-    results = espn.completed_games(dates=dates, now=now)
+    results = espn.completed_games(dates=dates, now=now, include_players=bool(include_players))
     return dict(results=results, asOf=now.isoformat())
 
 def compute_matchup_prediction(home_team,away_team,home_players,away_players):

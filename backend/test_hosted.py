@@ -851,3 +851,100 @@ class Hosted(unittest.TestCase):
         self.assertEqual(deduped[0]['gameId'], '401910214')
         self.assertEqual(len(queried_urls), len(set(queried_urls)))
 
+    def test_recent_results_with_include_players_returns_box_scores(self):
+        import espn
+
+        fake_sb = {
+            'events': [{
+                'id': '401910219',
+                'date': '2026-12-30T01:00Z',
+                'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                'competitions': [{
+                    'competitors': [
+                        {'homeAway': 'away', 'team': {'abbreviation': 'NY'}, 'score': '105'},
+                        {'homeAway': 'home', 'team': {'abbreviation': 'GS'}, 'score': '112'},
+                    ]
+                }],
+            }]
+        }
+        fake_summary = {
+            'boxscore': {
+                'players': [
+                    {
+                        'team': {'abbreviation': 'NY'},
+                        'statistics': [{
+                            'names': ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST'],
+                            'athletes': [
+                                {
+                                    'athlete': {'displayName': 'Jalen Brunson'},
+                                    'didNotPlay': False,
+                                    'stats': ['33', '28', '10-20', '3-7', '5-5', '4', '7'],
+                                },
+                                {
+                                    'athlete': {'displayName': 'Mitchell Robinson'},
+                                    'didNotPlay': True,
+                                    'stats': [],
+                                },
+                            ],
+                        }],
+                    },
+                    {
+                        'team': {'abbreviation': 'GS'},
+                        'statistics': [{
+                            'names': ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST'],
+                            'athletes': [
+                                {
+                                    'athlete': {'displayName': 'Stephen Curry'},
+                                    'didNotPlay': False,
+                                    'stats': ['28:45', '31', '11-19', '6-11', '3-3', '5', '6'],
+                                },
+                            ],
+                        }],
+                    },
+                ]
+            }
+        }
+
+        def fake_get(url, timeout=10):
+            if 'summary?event=401910219' in url:
+                return fake_summary
+            if 'scoreboard?dates=20261229' in url:
+                return fake_sb
+            return {'events': []}
+
+        # 1. Direct game_box_score parsing
+        with patch('espn._get_json', side_effect=fake_get):
+            players = espn.game_box_score('401910219')
+        self.assertEqual(len(players), 3)
+        by_name = {p['name']: p for p in players}
+        self.assertEqual(by_name['Jalen Brunson']['team'], 'NYK')
+        self.assertEqual(by_name['Jalen Brunson']['PTS'], 28)
+        self.assertEqual(by_name['Jalen Brunson']['REB'], 4)
+        self.assertEqual(by_name['Jalen Brunson']['AST'], 7)
+        self.assertEqual(by_name['Jalen Brunson']['MIN'], 33.0)
+        self.assertFalse(by_name['Jalen Brunson']['didNotPlay'])
+        self.assertTrue(by_name['Mitchell Robinson']['didNotPlay'])
+        self.assertEqual(by_name['Mitchell Robinson']['MIN'], 0.0)
+        self.assertEqual(by_name['Stephen Curry']['team'], 'GSW')
+        self.assertEqual(by_name['Stephen Curry']['PTS'], 31)
+        self.assertAlmostEqual(by_name['Stephen Curry']['MIN'], 28.75, places=2)
+        self.assertFalse(by_name['Stephen Curry']['didNotPlay'])
+
+        # 2. POST /results with includePlayers: true
+        with patch('espn._get_json', side_effect=fake_get):
+            r = self.client.post('/results', json={'dates': ['2026-12-29'], 'includePlayers': True})
+        self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(len(data['results']), 1)
+        self.assertEqual(len(data['results'][0]['players']), 3)
+
+        # 3. POST /results rejects non-boolean includePlayers
+        r_bad = self.client.post('/results', json={'dates': ['2026-12-29'], 'includePlayers': 'yes'})
+        self.assertEqual(r_bad.status_code, 400)
+
+        # 4. Backward-compatible default without includePlayers omits players
+        with patch('espn._get_json', side_effect=fake_get):
+            r_default = self.client.post('/results', json={'dates': ['2026-12-29']})
+        self.assertEqual(r_default.status_code, 200, r_default.text)
+        self.assertNotIn('players', r_default.json()['results'][0])
+

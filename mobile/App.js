@@ -47,14 +47,23 @@ import {
   saveUpdateMemory,
   readPredictionHistory,
   savePredictionHistory,
+  readParlayHistory,
+  saveParlayHistory,
 } from "./src/storage";
 import {
   PredictionHistoryCard,
   PredictionHistorySheet,
 } from "./src/PredictionHistory";
 import {
+  ParlayHistoryCard,
+  ParlayHistorySheet,
+} from "./src/ParlayHistory";
+import {
+  pendingParlayDates,
   pendingResultDates,
+  recordParlayPrediction,
   recordPrediction,
+  settleParlayHistory,
   settlePredictionHistory,
 } from "./src/presentation";
 import {
@@ -314,11 +323,17 @@ export default function App() {
   const [predictionHistory, setPredictionHistory] = useState(() =>
     readPredictionHistory(),
   );
+  const [parlayHistory, setParlayHistory] = useState(() =>
+    readParlayHistory(),
+  );
   const [historySheetOpen, setHistorySheetOpen] = useState(false);
+  const [parlaySheetOpen, setParlaySheetOpen] = useState(false);
   const [syncingHistory, setSyncingHistory] = useState(false);
   const [historySyncError, setHistorySyncError] = useState("");
   const predictionHistoryRef = useRef(predictionHistory);
   predictionHistoryRef.current = predictionHistory;
+  const parlayHistoryRef = useRef(parlayHistory);
+  parlayHistoryRef.current = parlayHistory;
   const apiUrlRef = useRef(apiUrl);
   apiUrlRef.current = apiUrl;
   const lastHistorySyncRef = useRef(0);
@@ -460,6 +475,17 @@ export default function App() {
     });
   }
 
+  function handleRecordParlay(parlay, upcomingGames) {
+    setParlayHistory((prev) => {
+      const next = recordParlayPrediction(prev, parlay, upcomingGames);
+      if (next !== prev) {
+        parlayHistoryRef.current = next;
+        saveParlayHistory(next);
+      }
+      return next;
+    });
+  }
+
   async function syncPredictionHistory({ quiet = false } = {}) {
     if (syncingHistoryRef.current) return;
     syncingHistoryRef.current = true;
@@ -467,11 +493,18 @@ export default function App() {
     if (!quiet) setHistorySyncError("");
     try {
       const base = apiBase(apiUrlRef.current || defaultApiUrl);
-      const dates = pendingResultDates(predictionHistoryRef.current);
+      const winnerDates = pendingResultDates(predictionHistoryRef.current);
+      const parlayDates = pendingParlayDates(parlayHistoryRef.current);
+      const dates = Array.from(new Set([...winnerDates, ...parlayDates]))
+        .sort()
+        .slice(-14);
+      const body = {};
+      if (dates.length) body.dates = dates;
+      if (parlayDates.length > 0) body.includePlayers = true;
       const res = await fetch(base + "/results", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(dates.length ? { dates } : {}),
+        body: JSON.stringify(body),
       });
       const raw = await res.text();
       let data = {};
@@ -493,6 +526,14 @@ export default function App() {
         }
         return next;
       });
+      setParlayHistory((prev) => {
+        const next = settleParlayHistory(prev, results);
+        if (next !== prev) {
+          parlayHistoryRef.current = next;
+          saveParlayHistory(next);
+        }
+        return next;
+      });
     } catch (e) {
       if (!quiet) {
         setHistorySyncError(
@@ -507,20 +548,20 @@ export default function App() {
 
   useEffect(() => {
     if (tab !== "Settings") return;
-    if (
-      pendingResultDates(predictionHistoryRef.current).length > 0 &&
-      Date.now() - lastHistorySyncRef.current >= 30000
-    ) {
+    const hasPending =
+      pendingResultDates(predictionHistoryRef.current).length > 0 ||
+      pendingParlayDates(parlayHistoryRef.current).length > 0;
+    if (hasPending && Date.now() - lastHistorySyncRef.current >= 30000) {
       void syncPredictionHistory({ quiet: false });
     }
   }, [tab]);
 
   useEffect(() => {
     const maybeQuietSync = () => {
-      if (
-        pendingResultDates(predictionHistoryRef.current).length > 0 &&
-        Date.now() - lastHistorySyncRef.current >= 60000
-      ) {
+      const hasPending =
+        pendingResultDates(predictionHistoryRef.current).length > 0 ||
+        pendingParlayDates(parlayHistoryRef.current).length > 0;
+      if (hasPending && Date.now() - lastHistorySyncRef.current >= 60000) {
         void syncPredictionHistory({ quiet: true });
       }
     };
@@ -646,6 +687,7 @@ export default function App() {
                     bans={bans}
                     onRecordPrediction={handleRecordPrediction}
                     onSettlePredictions={handleSettlePredictions}
+                    onRecordParlay={handleRecordParlay}
                     onPrefillProp={(prefill) => {
                       edit({ ...empty, ...prefill, verified: false });
                     }}
@@ -711,6 +753,13 @@ export default function App() {
                       syncError={historySyncError}
                       onSync={() => syncPredictionHistory({ quiet: false })}
                       onOpenSheet={() => setHistorySheetOpen(true)}
+                    />
+                    <ParlayHistoryCard
+                      history={parlayHistory}
+                      syncing={syncingHistory}
+                      syncError={historySyncError}
+                      onSync={() => syncPredictionHistory({ quiet: false })}
+                      onOpenSheet={() => setParlaySheetOpen(true)}
                     />
                     <Card>
                       <T display bold size={20}>
@@ -976,6 +1025,13 @@ export default function App() {
                 syncing={syncingHistory}
                 onSync={() => syncPredictionHistory({ quiet: false })}
                 onClose={() => setHistorySheetOpen(false)}
+              />
+              <ParlayHistorySheet
+                visible={parlaySheetOpen}
+                history={parlayHistory}
+                syncing={syncingHistory}
+                onSync={() => syncPredictionHistory({ quiet: false })}
+                onClose={() => setParlaySheetOpen(false)}
               />
             </View>
           </KeyboardAvoidingView>

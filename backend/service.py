@@ -32,7 +32,11 @@ def handle(action, body, now, sessions=sessions):
     if action == 'schedule':
         return app.league_schedule()
     if action == 'results':
-        return app.recent_results(dates=body.get('dates'), now=now)
+        return app.recent_results(
+            dates=body.get('dates'),
+            now=now,
+            include_players=bool(body.get('includePlayers')),
+        )
     if action == 'matchup':
         season = body.get('season') or app.current_season(now)
         if body.get('refresh'):
