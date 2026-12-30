@@ -246,8 +246,38 @@ function formatChatTime(iso) {
     return "";
   }
 }
+const TEAM_CODE_ALIASES = {
+  GS: "GSW",
+  NO: "NOP",
+  NY: "NYK",
+  SA: "SAS",
+  UTAH: "UTA",
+  WSH: "WAS",
+};
+
+function _normTeamCode(code) {
+  const raw = String(code || "").trim().toUpperCase();
+  return TEAM_CODE_ALIASES[raw] || raw;
+}
+
 function _dateStr(value) {
-  return String(value || "").slice(0, 10);
+  const s = String(value || "").trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+}
+
+function _nbaSlateDate(tipUtc) {
+  const ms = Date.parse(tipUtc || "");
+  if (!Number.isFinite(ms)) return "";
+  // Shift boundary to 06:00 UTC (1:00 AM EST / 2:00 AM EDT) without Intl tz dependency.
+  return new Date(ms - 6 * 3600000).toISOString().slice(0, 10);
+}
+
+function _shiftDate(dateStr, deltaDays) {
+  const ds = _dateStr(dateStr);
+  if (!ds) return "";
+  const ms = Date.parse(ds + "T12:00:00Z");
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms + deltaDays * 86400000).toISOString().slice(0, 10);
 }
 
 function _daysApart(a, b) {
@@ -260,26 +290,44 @@ function _daysApart(a, b) {
 
 function recordPrediction(history, game, forecast, savedAt) {
   const list = Array.isArray(history) ? history : [];
-  const winner = forecast?.prediction?.predictedWinner?.tricode;
-  const awayCode = String(game?.away?.tricode || "").toUpperCase();
-  const homeCode = String(game?.home?.tricode || "").toUpperCase();
+  const winner = _normTeamCode(forecast?.prediction?.predictedWinner?.tricode);
+  const awayCode = _normTeamCode(game?.away?.tricode);
+  const homeCode = _normTeamCode(game?.home?.tricode);
   if (!winner || !awayCode || !homeCode) return list;
 
+  const slateDate =
+    _nbaSlateDate(game?.tipUtc) || _dateStr(game?.date || savedAt);
   const gameId = String(
-    game?.gameId || `${awayCode}@${homeCode}:${_dateStr(game?.date || game?.tipUtc)}`,
+    game?.gameId || `${awayCode}@${homeCode}:${slateDate}`,
   );
-  const idx = list.findIndex((e) => String(e.gameId) === gameId);
-  if (idx >= 0 && list[idx].status && list[idx].status !== "pending") {
-    return list;
+  let idx = list.findIndex((e) => String(e.gameId) === gameId);
+  if (idx < 0 && slateDate) {
+    idx = list.findIndex(
+      (e) =>
+        _normTeamCode(e?.awayTricode) === awayCode &&
+        _normTeamCode(e?.homeTricode) === homeCode &&
+        _daysApart(_nbaSlateDate(e?.tipUtc) || e?.date, slateDate) === 0,
+    );
+  }
+  if (idx >= 0) {
+    const existing = list[idx];
+    if (existing.status && existing.status !== "pending") {
+      return list;
+    }
+    const tipMs = Date.parse(game?.tipUtc || existing.tipUtc || "");
+    const nowMs = Date.parse(savedAt || new Date().toISOString());
+    if (Number.isFinite(tipMs) && Number.isFinite(nowMs) && tipMs <= nowMs) {
+      return list;
+    }
   }
 
   const entry = {
     gameId,
-    date: _dateStr(game?.date || game?.tipUtc || savedAt),
+    date: slateDate,
     tipUtc: game?.tipUtc || "",
     awayTricode: awayCode,
     homeTricode: homeCode,
-    predictedWinner: String(winner).toUpperCase(),
+    predictedWinner: winner,
     predictedWinnerName: forecast?.prediction?.predictedWinner?.name || "",
     marginEstimate:
       typeof forecast?.prediction?.marginEstimate === "number"
@@ -315,34 +363,99 @@ function settlePredictionHistory(history, results) {
   }
 
   const nowIso = new Date().toISOString();
-  return list.map((entry) => {
+  let changed = false;
+  const next = list.map((entry) => {
     if (entry.status && entry.status !== "pending") return entry;
     let match = byId.get(String(entry.gameId));
     if (!match) {
+      const entryAway = _normTeamCode(entry.awayTricode);
+      const entryHome = _normTeamCode(entry.homeTricode);
+      const entrySlate = _nbaSlateDate(entry.tipUtc);
+      const entryTipMs = Date.parse(entry.tipUtc || "");
       match = completed.find((r) => {
-        const ra = String(r?.away?.tricode || "").toUpperCase();
-        const rh = String(r?.home?.tricode || "").toUpperCase();
+        if (!r?.winnerTricode) return false;
+        const ra = _normTeamCode(r?.away?.tricode);
+        const rh = _normTeamCode(r?.home?.tricode);
+        if (ra !== entryAway || rh !== entryHome) return false;
+        const resTipMs = Date.parse(r?.tipUtc || "");
+        if (Number.isFinite(entryTipMs) && Number.isFinite(resTipMs)) {
+          return Math.abs(entryTipMs - resTipMs) <= 18 * 3600000;
+        }
         return (
-          r?.winnerTricode &&
-          ra === String(entry.awayTricode || "").toUpperCase() &&
-          rh === String(entry.homeTricode || "").toUpperCase() &&
-          _daysApart(r?.date, entry.date) <= 1
+          _daysApart(r?.date, entry.date) <= 1 ||
+          (entrySlate && _daysApart(r?.date, entrySlate) <= 1)
         );
       });
     }
     if (!match) return entry;
 
-    const actualWinner = String(match.winnerTricode || "").toUpperCase();
-    const isHit = actualWinner === String(entry.predictedWinner || "").toUpperCase();
+    changed = true;
+    const actualWinner = _normTeamCode(match.winnerTricode);
+    const isHit = actualWinner === _normTeamCode(entry.predictedWinner);
+    const rawAwayScore = match?.away?.score;
+    const rawHomeScore = match?.home?.score;
+    const awayScore =
+      rawAwayScore === null || rawAwayScore === undefined || rawAwayScore === ""
+        ? null
+        : Number(rawAwayScore);
+    const homeScore =
+      rawHomeScore === null || rawHomeScore === undefined || rawHomeScore === ""
+        ? null
+        : Number(rawHomeScore);
     return {
       ...entry,
+      date: _nbaSlateDate(match.tipUtc) || _dateStr(match.date) || entry.date,
       status: isHit ? "hit" : "miss",
       actualWinner,
-      awayScore: Number.isFinite(match?.away?.score) ? match.away.score : null,
-      homeScore: Number.isFinite(match?.home?.score) ? match.home.score : null,
+      awayScore: Number.isFinite(awayScore) ? awayScore : null,
+      homeScore: Number.isFinite(homeScore) ? homeScore : null,
       settledAt: nowIso,
     };
   });
+  return changed ? next : list;
+}
+
+function completedResultsFromSchedule(games) {
+  const list = Array.isArray(games) ? games : [];
+  const out = [];
+  for (const g of list) {
+    if (!g) continue;
+    const isFinal =
+      g.isUpcoming === false || /final/i.test(String(g.status || ""));
+    if (!isFinal) continue;
+    const awayCode = _normTeamCode(g?.away?.tricode);
+    const homeCode = _normTeamCode(g?.home?.tricode);
+    const rawAwayScore = g?.away?.score;
+    const rawHomeScore = g?.home?.score;
+    const awayScore =
+      rawAwayScore === null || rawAwayScore === undefined || rawAwayScore === ""
+        ? NaN
+        : Number(rawAwayScore);
+    const homeScore =
+      rawHomeScore === null || rawHomeScore === undefined || rawHomeScore === ""
+        ? NaN
+        : Number(rawHomeScore);
+    if (
+      !awayCode ||
+      !homeCode ||
+      !Number.isFinite(awayScore) ||
+      !Number.isFinite(homeScore) ||
+      awayScore === homeScore
+    ) {
+      continue;
+    }
+    const date = _nbaSlateDate(g.tipUtc) || _dateStr(g.date);
+    out.push({
+      gameId: String(g.gameId || `${awayCode}@${homeCode}:${date}`),
+      date,
+      tipUtc: g.tipUtc || "",
+      status: g.status || "Final",
+      away: { tricode: awayCode, score: awayScore },
+      home: { tricode: homeCode, score: homeScore },
+      winnerTricode: awayScore > homeScore ? awayCode : homeCode,
+    });
+  }
+  return out;
 }
 
 function predictionHistoryStats(history) {
@@ -377,9 +490,13 @@ function filterPredictionHistory(history, filter = "All") {
       ? settled.filter((e) => e.status === "miss")
       : settled;
   return filtered.slice().sort((a, b) => {
-    const ad = String(a.date || a.tipUtc || "");
-    const bd = String(b.date || b.tipUtc || "");
-    return bd.localeCompare(ad);
+    const ad = String(a.date || "");
+    const bd = String(b.date || "");
+    if (bd !== ad) return bd.localeCompare(ad);
+    const at = String(a.tipUtc || "");
+    const bt = String(b.tipUtc || "");
+    if (bt !== at) return bt.localeCompare(at);
+    return String(b.settledAt || "").localeCompare(String(a.settledAt || ""));
   });
 }
 
@@ -388,8 +505,16 @@ function pendingResultDates(history) {
   const seen = new Set();
   for (const e of list) {
     if (!e?.status || e.status === "pending") {
+      const slate = _nbaSlateDate(e?.tipUtc);
       const ds = _dateStr(e?.date || e?.tipUtc);
-      if (ds.length === 10) seen.add(ds);
+      if (slate.length === 10) {
+        seen.add(slate);
+        if (ds.length === 10) seen.add(ds);
+      } else if (ds.length === 10) {
+        seen.add(ds);
+        const prev = _shiftDate(ds, -1);
+        if (prev.length === 10) seen.add(prev);
+      }
     }
   }
   return Array.from(seen).sort().slice(-14);
@@ -430,15 +555,6 @@ const WEST_TEAMS = new Set([
   "SAS",
   "UTA",
 ]);
-
-const TEAM_CODE_ALIASES = {
-  GS: "GSW",
-  NO: "NOP",
-  NY: "NYK",
-  SA: "SAS",
-  UTAH: "UTA",
-  WSH: "WAS",
-};
 
 function teamConference(team) {
   const explicit = String(team?.CONFERENCE ?? team?.conference ?? "")
@@ -518,6 +634,7 @@ module.exports = {
   formatChatTime,
   recordPrediction,
   settlePredictionHistory,
+  completedResultsFromSchedule,
   predictionHistoryStats,
   filterPredictionHistory,
   pendingResultDates,

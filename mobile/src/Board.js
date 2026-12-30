@@ -16,6 +16,7 @@ import {
   boardCacheKey,
   boardGames,
   buildParlayGamesPayload,
+  completedResultsFromSchedule,
   confirmedStarters,
   formatChatTime,
   parlaySlateKey,
@@ -97,6 +98,7 @@ export default function Board({
   onPrefillProp,
   onAskPlayer,
   onRecordPrediction,
+  onSettlePredictions,
 }) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
@@ -246,6 +248,8 @@ export default function Board({
       }
 
       const sched = schedRes.value || {};
+      const finished = completedResultsFromSchedule(sched.games);
+      if (finished.length) onSettlePredictions?.(finished);
       const teamList =
         teamsRes.status === "fulfilled" ? teamsRes.value?.teams || [] : [];
       const teamIdByCode = Object.fromEntries(

@@ -3,8 +3,31 @@ import json
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
 
 from nba_api.stats.static import teams as nba_teams
+
+def nba_slate_date(dt_or_iso):
+    if not dt_or_iso:
+        return ''
+    if isinstance(dt_or_iso, datetime):
+        dt = dt_or_iso
+    else:
+        try:
+            dt = datetime.fromisoformat(str(dt_or_iso).replace('Z', '+00:00'))
+        except ValueError:
+            return ''
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    try:
+        tz = ZoneInfo('America/New_York') if ZoneInfo is not None else timezone(timedelta(hours=-5))
+        return dt.astimezone(tz).date().isoformat()
+    except Exception:
+        return dt.astimezone(timezone(timedelta(hours=-5))).date().isoformat()
+
 
 SITE_API = 'https://site.api.espn.com/apis'
 WEB_API = 'https://site.web.api.espn.com/apis'
@@ -448,7 +471,7 @@ def league_schedule(now=None, season=None, live_by_id=None):
                     dt,
                     dict(
                         gameId=gid,
-                        date=dt.date().isoformat(),
+                        date=nba_slate_date(dt) or dt.date().isoformat(),
                         status=status_text,
                         tipUtc=ts,
                         arena=(comp.get('venue') or {}).get('fullName') or '',
@@ -520,7 +543,14 @@ def completed_games(dates=None, now=None, days_back=7):
                 normalized.append(ds)
             if len(normalized) >= 14:
                 break
-        target_dates = normalized
+        target_dates = list(normalized)
+        for ds in normalized:
+            prev_ds = (datetime.strptime(ds, '%Y-%m-%d').date() - timedelta(days=1)).isoformat()
+            if prev_ds not in seen_dates:
+                seen_dates.add(prev_ds)
+                target_dates.append(prev_ds)
+            if len(target_dates) >= 20:
+                break
     else:
         target_dates = [
             (now - timedelta(days=i)).date().isoformat()
@@ -558,9 +588,10 @@ def completed_games(dates=None, now=None, days_back=7):
             if not away_code or not home_code or away_score == home_score:
                 continue
             winner = away_code if away_score > home_score else home_code
+            event_date = nba_slate_date(ev.get('date')) or ds
             day_out.append(dict(
                 gameId=gid,
-                date=ds,
+                date=event_date,
                 tipUtc=ev.get('date') or '',
                 status=status_text or 'Final',
                 away=dict(tricode=away_code, score=away_score),

@@ -1,5 +1,6 @@
 import { Headshot, TeamLogo } from "./Media";
 import {
+  completedResultsFromSchedule,
   emptyHint,
   filterTeamsByConference,
   groupTeamsByConference,
@@ -51,7 +52,14 @@ function formatTip(tipUtc, status) {
   }
 }
 
-export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
+export default function Stats({
+  onDepth,
+  apiUrl,
+  onPrefillProp,
+  onAskPlayer,
+  onRecordPrediction,
+  onSettlePredictions,
+}) {
   const { colors } = useTheme();
   const base = apiBase(apiUrl ?? process.env.EXPO_PUBLIC_API_URL);
   const hosted = base.startsWith("https://");
@@ -128,9 +136,12 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
         post("teams", {}),
       ]);
       if (schedRes.status === "fulfilled") {
-        setGames(schedRes.value.games || []);
+        const schedGames = schedRes.value.games || [];
+        setGames(schedGames);
         setScheduleDate(schedRes.value.date || "");
         if (schedRes.value.season) setSeason(schedRes.value.season);
+        const finished = completedResultsFromSchedule(schedGames);
+        if (finished.length) onSettlePredictions?.(finished);
       }
       if (teamsRes.status === "fulfilled") {
         setTeams(teamsRes.value.teams || []);
@@ -178,7 +189,16 @@ export default function Stats({ onDepth, apiUrl, onPrefillProp, onAskPlayer }) {
         away_id: awayId,
         tip: game.tipUtc || "",
       });
-      if (request === matchupRequest.current) setMatchup(data);
+      if (request === matchupRequest.current) {
+        setMatchup(data);
+        if (
+          data?.prediction?.predictedWinner?.tricode &&
+          game?.isUpcoming !== false &&
+          !/final/i.test(String(game?.status || ""))
+        ) {
+          onRecordPrediction?.(game, data);
+        }
+      }
     } catch (e) {
       if (request === matchupRequest.current)
         setError(e.message || "Unable to load matchup preview and prediction.");

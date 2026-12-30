@@ -201,7 +201,7 @@ def league_schedule(now=None):
                             )
                         games.append(dict(
                             gameId=gid,
-                            date=dt.date().isoformat(),
+                            date=espn.nba_slate_date(dt) or dt.date().isoformat(),
                             status=status,
                             tipUtc=g.get('gameDateTimeUTC',''),
                             arena=g.get('arenaName','') or '',
@@ -218,7 +218,7 @@ def league_schedule(now=None):
             status=g.get('gameStatusText','')
             games.append(dict(
                 gameId=str(g.get('gameId','')),
-                date=board_date,
+                date=espn.nba_slate_date(g.get('gameTimeUTC')) or board_date,
                 status=status,
                 tipUtc=g.get('gameTimeUTC',''),
                 arena='',

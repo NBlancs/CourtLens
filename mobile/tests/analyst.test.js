@@ -665,3 +665,246 @@ test("Stats Teams conference helpers separate East and West and enforce UI contr
   assert.ok(statsSrc.includes('conference === "All"'), 'Stats.js must branch on conference === "All"');
 });
 
+test("Prediction history settles UTC-dated legacy entries, derives ET slate dates, settles from schedule, and renders Badge labels", () => {
+  const {
+    recordPrediction,
+    settlePredictionHistory,
+    pendingResultDates,
+    completedResultsFromSchedule,
+    filterPredictionHistory,
+  } = require("../src/presentation");
+
+  // 1. recordPrediction derives ET slate date from tipUtc, normalizes aliases, and locks after tip-off
+  const miaDal = {
+    gameId: "401910214",
+    date: "2026-12-30",
+    tipUtc: "2026-12-30T01:00Z",
+    away: { tricode: "MIA" },
+    home: { tricode: "DAL" },
+  };
+  const dalPick = {
+    prediction: {
+      predictedWinner: { tricode: "DAL", name: "Dallas Mavericks" },
+      marginEstimate: 4.5,
+      confidence: "Moderate Lean",
+    },
+  };
+  let hist = recordPrediction([], miaDal, dalPick, "2026-12-29T20:00:00Z");
+  assert.equal(hist[0].date, "2026-12-29");
+  assert.equal(hist[0].predictedWinner, "DAL");
+
+  // Updating before tip-off is allowed
+  const updatedPreTip = recordPrediction(
+    hist,
+    miaDal,
+    { prediction: { predictedWinner: { tricode: "MIA", name: "Miami Heat" } } },
+    "2026-12-29T22:00:00Z",
+  );
+  assert.equal(updatedPreTip[0].predictedWinner, "MIA");
+
+  // Updating after tip-off must NOT overwrite locked pre-tip pick
+  const lockedPostTip = recordPrediction(
+    hist,
+    miaDal,
+    { prediction: { predictedWinner: { tricode: "MIA", name: "Miami Heat" } } },
+    "2026-12-30T02:00:00Z",
+  );
+  assert.equal(lockedPostTip[0].predictedWinner, "DAL");
+
+  // Alias normalization and deduplication across ESPN vs nba_api gameId
+  const nyGs = {
+    gameId: "0022600900",
+    date: "2026-12-30",
+    tipUtc: "2026-12-30T02:00Z",
+    away: { tricode: "NY" },
+    home: { tricode: "GS" },
+  };
+  const gsHist = recordPrediction(
+    [],
+    nyGs,
+    { prediction: { predictedWinner: { tricode: "GS" } } },
+    "2026-12-29T20:00:00Z",
+  );
+  assert.equal(gsHist[0].awayTricode, "NYK");
+  assert.equal(gsHist[0].homeTricode, "GSW");
+  assert.equal(gsHist[0].predictedWinner, "GSW");
+  assert.equal(gsHist[0].date, "2026-12-29");
+
+  const dedupedByMatchup = recordPrediction(
+    gsHist,
+    {
+      gameId: "401910900",
+      date: "2026-12-29",
+      tipUtc: "2026-12-30T02:00Z",
+      away: { tricode: "NYK" },
+      home: { tricode: "GSW" },
+    },
+    { prediction: { predictedWinner: { tricode: "GSW" } } },
+    "2026-12-29T21:00:00Z",
+  );
+  assert.equal(dedupedByMatchup.length, 1);
+
+  // 2. pendingResultDates includes ET slate date for legacy UTC-dated entries and handles missing tipUtc
+  const legacyEntry = {
+    gameId: "401910214",
+    date: "2026-12-30",
+    tipUtc: "2026-12-30T01:00Z",
+    awayTricode: "MIA",
+    homeTricode: "DAL",
+    predictedWinner: "DAL",
+    status: "pending",
+  };
+  const legacyDates = pendingResultDates([legacyEntry]);
+  assert.ok(legacyDates.includes("2026-12-29"), `Expected 2026-12-29 in ${JSON.stringify(legacyDates)}`);
+  assert.ok(legacyDates.includes("2026-12-30"), `Expected 2026-12-30 in ${JSON.stringify(legacyDates)}`);
+
+  const noTipDates = pendingResultDates([
+    { gameId: "x", date: "2026-12-30", status: "pending" },
+  ]);
+  assert.ok(noTipDates.includes("2026-12-29"), `Expected 2026-12-29 in ${JSON.stringify(noTipDates)}`);
+  assert.ok(noTipDates.includes("2026-12-30"), `Expected 2026-12-30 in ${JSON.stringify(noTipDates)}`);
+
+  const manyPending = Array.from({ length: 20 }, (_, i) => ({
+    gameId: String(1000 + i),
+    date: `2026-12-${String(i + 1).padStart(2, "0")}`,
+    status: "pending",
+  }));
+  assert.ok(pendingResultDates(manyPending).length <= 14);
+
+  // 3. settlePredictionHistory settles legacy UTC-dated MIA @ DAL entry and normalizes date
+  const espnResult = {
+    gameId: "401910214",
+    date: "2026-12-29",
+    tipUtc: "2026-12-30T01:00Z",
+    away: { tricode: "MIA", score: 99 },
+    home: { tricode: "DAL", score: 115 },
+    winnerTricode: "DAL",
+  };
+  const settledLegacy = settlePredictionHistory([legacyEntry], [espnResult]);
+  assert.equal(settledLegacy[0].status, "hit");
+  assert.equal(settledLegacy[0].actualWinner, "DAL");
+  assert.equal(settledLegacy[0].awayScore, 99);
+  assert.equal(settledLegacy[0].homeScore, 115);
+  assert.equal(settledLegacy[0].date, "2026-12-29");
+
+  // Unchanged array reference when nothing settles
+  assert.equal(settlePredictionHistory(settledLegacy, [espnResult]), settledLegacy);
+
+  // Fallback by normalized away/home + tipUtc when gameId differs or aliases are used
+  const fallbackSettled = settlePredictionHistory(
+    [
+      {
+        gameId: "0022600514",
+        date: "2026-12-30",
+        tipUtc: "2026-12-30T01:00Z",
+        awayTricode: "MIA",
+        homeTricode: "DAL",
+        predictedWinner: "DAL",
+        status: "pending",
+      },
+      {
+        gameId: "0022600999",
+        date: "2026-12-30",
+        tipUtc: "2026-12-30T02:00Z",
+        awayTricode: "NY",
+        homeTricode: "GS",
+        predictedWinner: "GS",
+        status: "pending",
+      },
+    ],
+    [
+      {
+        gameId: "401910214",
+        date: "2026-12-29",
+        tipUtc: "2026-12-30T01:00Z",
+        away: { tricode: "MIA", score: 99 },
+        home: { tricode: "DAL", score: 115 },
+        winnerTricode: "DAL",
+      },
+      {
+        gameId: "401910888",
+        date: "2026-12-29",
+        tipUtc: "2026-12-30T02:00Z",
+        away: { tricode: "NYK", score: 101 },
+        home: { tricode: "GSW", score: 112 },
+        winnerTricode: "GSW",
+      },
+    ],
+  );
+  assert.equal(fallbackSettled[0].status, "hit");
+  assert.equal(fallbackSettled[1].status, "hit");
+  assert.equal(fallbackSettled[1].actualWinner, "GSW");
+
+  // 4. completedResultsFromSchedule extracts only Final games with distinct scores
+  const schedGames = [
+    {
+      gameId: "401910214",
+      date: "2026-12-30",
+      status: "Final",
+      tipUtc: "2026-12-30T01:00Z",
+      isUpcoming: false,
+      away: { tricode: "MIA", score: 99 },
+      home: { tricode: "DAL", score: 115 },
+    },
+    {
+      gameId: "401910220",
+      date: "2026-12-30",
+      status: "Q3 5:12",
+      tipUtc: "2026-12-30T03:00Z",
+      isUpcoming: true,
+      away: { tricode: "LAL", score: 70 },
+      home: { tricode: "PHX", score: 68 },
+    },
+    {
+      gameId: "401910221",
+      date: "2026-12-30",
+      status: "Final",
+      tipUtc: "2026-12-30T02:00Z",
+      isUpcoming: false,
+      away: { tricode: "BOS", score: 0 },
+      home: { tricode: "NYK", score: 0 },
+    },
+  ];
+  const fromSched = completedResultsFromSchedule(schedGames);
+  assert.equal(fromSched.length, 1);
+  assert.equal(fromSched[0].gameId, "401910214");
+  assert.equal(fromSched[0].date, "2026-12-29");
+  assert.equal(fromSched[0].winnerTricode, "DAL");
+  const settledFromSched = settlePredictionHistory([legacyEntry], fromSched);
+  assert.equal(settledFromSched[0].status, "hit");
+
+  // filterPredictionHistory sorts newest-first by date, tipUtc, settledAt
+  const sorted = filterPredictionHistory([
+    { gameId: "a", date: "2026-12-29", tipUtc: "2026-12-30T00:00Z", settledAt: "2026-12-30T02:30:00Z", status: "hit" },
+    { gameId: "b", date: "2026-12-29", tipUtc: "2026-12-30T01:00Z", settledAt: "2026-12-30T03:30:00Z", status: "hit" },
+    { gameId: "c", date: "2026-12-29", tipUtc: "2026-12-30T01:00Z", settledAt: "2026-12-30T03:45:00Z", status: "miss" },
+  ], "All");
+  assert.deepEqual(sorted.map((x) => x.gameId), ["c", "b", "a"]);
+
+  // 5. UI & wiring contracts
+  const phSrc = read("src/PredictionHistory");
+  assert.doesNotMatch(phSrc, /tone="neutral"/);
+  const badgeTags = phSrc.match(/<Badge\b[^>]*>/g) || [];
+  assert.ok(badgeTags.length >= 2, "Expected at least 2 Badge usages in PredictionHistory.js");
+  for (const tag of badgeTags) {
+    assert.ok(tag.includes("label="), `Badge missing label prop: ${tag}`);
+  }
+
+  const appSrc = read("App");
+  assert.doesNotMatch(appSrc, /autoSyncedSettingsRef/);
+  assert.ok(appSrc.includes("predictionHistoryRef"), "App.js must read latest history via predictionHistoryRef");
+  assert.match(appSrc, /<Board[\s\S]*?onSettlePredictions=/);
+  assert.match(appSrc, /<Stats[\s\S]*?onSettlePredictions=/);
+  assert.match(appSrc, /<Stats[\s\S]*?onRecordPrediction=/);
+
+  const boardSrc = read("src/Board");
+  assert.ok(boardSrc.includes("completedResultsFromSchedule"), "Board.js must use completedResultsFromSchedule");
+  assert.ok(boardSrc.includes("onSettlePredictions"), "Board.js must invoke onSettlePredictions");
+
+  const statsSrc = read("src/Stats");
+  assert.ok(statsSrc.includes("completedResultsFromSchedule"), "Stats.js must use completedResultsFromSchedule");
+  assert.ok(statsSrc.includes("onSettlePredictions"), "Stats.js must invoke onSettlePredictions");
+  assert.ok(statsSrc.includes("onRecordPrediction"), "Stats.js must invoke onRecordPrediction");
+});
+
+

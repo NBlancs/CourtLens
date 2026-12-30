@@ -358,7 +358,7 @@ export function Choice({ items, value, set, variant = "chips" }) {
   );
 }
 
-export function Badge({ label, sublabel, tone = "hit", style }) {
+export function Badge({ label, sublabel, children, tone = "hit", style }) {
   const { statusStyles } = useTheme();
   const preset = statusStyles[tone] || statusStyles.push;
   return (
@@ -378,7 +378,7 @@ export function Badge({ label, sublabel, tone = "hit", style }) {
       ]}
     >
       <T display bold tabular size={15} lineHeight={18} color={preset.color}>
-        {label}
+        {label ?? children}
       </T>
       {!!sublabel && (
         <T

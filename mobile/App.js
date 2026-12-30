@@ -317,7 +317,12 @@ export default function App() {
   const [historySheetOpen, setHistorySheetOpen] = useState(false);
   const [syncingHistory, setSyncingHistory] = useState(false);
   const [historySyncError, setHistorySyncError] = useState("");
-  const autoSyncedSettingsRef = useRef(false);
+  const predictionHistoryRef = useRef(predictionHistory);
+  predictionHistoryRef.current = predictionHistory;
+  const apiUrlRef = useRef(apiUrl);
+  apiUrlRef.current = apiUrl;
+  const lastHistorySyncRef = useRef(0);
+  const syncingHistoryRef = useRef(false);
   const updateState = useUpdateState(appUpdater);
   const updateMemory = useRef(null);
   if (updateMemory.current === null) {
@@ -435,18 +440,34 @@ export default function App() {
   function handleRecordPrediction(game, forecast) {
     setPredictionHistory((prev) => {
       const next = recordPrediction(prev, game, forecast);
-      if (next !== prev) savePredictionHistory(next);
+      if (next !== prev) {
+        predictionHistoryRef.current = next;
+        savePredictionHistory(next);
+      }
       return next;
     });
   }
 
-  async function syncPredictionHistory() {
-    if (syncingHistory) return;
+  function handleSettlePredictions(results) {
+    if (!Array.isArray(results) || !results.length) return;
+    setPredictionHistory((prev) => {
+      const next = settlePredictionHistory(prev, results);
+      if (next !== prev) {
+        predictionHistoryRef.current = next;
+        savePredictionHistory(next);
+      }
+      return next;
+    });
+  }
+
+  async function syncPredictionHistory({ quiet = false } = {}) {
+    if (syncingHistoryRef.current) return;
+    syncingHistoryRef.current = true;
     setSyncingHistory(true);
-    setHistorySyncError("");
+    if (!quiet) setHistorySyncError("");
     try {
-      const base = apiBase(apiUrl || defaultApiUrl);
-      const dates = pendingResultDates(predictionHistory);
+      const base = apiBase(apiUrlRef.current || defaultApiUrl);
+      const dates = pendingResultDates(predictionHistoryRef.current);
       const res = await fetch(base + "/results", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -463,28 +484,52 @@ export default function App() {
         throw new Error(data.error || "Unable to fetch final NBA results.");
       }
       const results = Array.isArray(data.results) ? data.results : [];
+      lastHistorySyncRef.current = Date.now();
       setPredictionHistory((prev) => {
         const next = settlePredictionHistory(prev, results);
-        savePredictionHistory(next);
+        if (next !== prev) {
+          predictionHistoryRef.current = next;
+          savePredictionHistory(next);
+        }
         return next;
       });
     } catch (e) {
-      setHistorySyncError(
-        e.message || "Unable to sync results right now.",
-      );
+      if (!quiet) {
+        setHistorySyncError(
+          e.message || "Unable to sync results right now.",
+        );
+      }
     } finally {
+      syncingHistoryRef.current = false;
       setSyncingHistory(false);
     }
   }
 
   useEffect(() => {
     if (tab !== "Settings") return;
-    if (autoSyncedSettingsRef.current) return;
-    if (pendingResultDates(predictionHistory).length > 0) {
-      autoSyncedSettingsRef.current = true;
-      void syncPredictionHistory();
+    if (
+      pendingResultDates(predictionHistoryRef.current).length > 0 &&
+      Date.now() - lastHistorySyncRef.current >= 30000
+    ) {
+      void syncPredictionHistory({ quiet: false });
     }
   }, [tab]);
+
+  useEffect(() => {
+    const maybeQuietSync = () => {
+      if (
+        pendingResultDates(predictionHistoryRef.current).length > 0 &&
+        Date.now() - lastHistorySyncRef.current >= 60000
+      ) {
+        void syncPredictionHistory({ quiet: true });
+      }
+    };
+    maybeQuietSync();
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active") maybeQuietSync();
+    });
+    return () => sub.remove();
+  }, []);
 
   function go(t) {
     select(t);
@@ -600,6 +645,7 @@ export default function App() {
                     apiUrl={apiUrl}
                     bans={bans}
                     onRecordPrediction={handleRecordPrediction}
+                    onSettlePredictions={handleSettlePredictions}
                     onPrefillProp={(prefill) => {
                       edit({ ...empty, ...prefill, verified: false });
                     }}
@@ -619,6 +665,8 @@ export default function App() {
                   <Stats
                     onDepth={navigateDetail}
                     apiUrl={apiUrl}
+                    onRecordPrediction={handleRecordPrediction}
+                    onSettlePredictions={handleSettlePredictions}
                     onPrefillProp={(prefill) => {
                       edit({ ...empty, ...prefill, verified: false });
                     }}
@@ -661,7 +709,7 @@ export default function App() {
                       history={predictionHistory}
                       syncing={syncingHistory}
                       syncError={historySyncError}
-                      onSync={syncPredictionHistory}
+                      onSync={() => syncPredictionHistory({ quiet: false })}
                       onOpenSheet={() => setHistorySheetOpen(true)}
                     />
                     <Card>
@@ -926,7 +974,7 @@ export default function App() {
                 visible={historySheetOpen}
                 history={predictionHistory}
                 syncing={syncingHistory}
-                onSync={syncPredictionHistory}
+                onSync={() => syncPredictionHistory({ quiet: false })}
                 onClose={() => setHistorySheetOpen(false)}
               />
             </View>

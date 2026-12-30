@@ -124,7 +124,11 @@ export function PredictionHistoryCard({
           </T>
         </View>
         {stats.pending > 0 && (
-          <Badge tone="neutral">{`${stats.pending} pending`}</Badge>
+          <Badge
+            tone="push"
+            label={`${stats.pending} PENDING`}
+            style={{ paddingVertical: 4, paddingHorizontal: 10 }}
+          />
         )}
       </View>
 
@@ -471,9 +475,11 @@ export function PredictionHistorySheet({
                         {`Pick: ${item.predictedWinner} · Final: ${formatFinalSummary(item)}`}
                       </T>
                     </View>
-                    <Badge tone={isHit ? "hit" : "miss"}>
-                      {isHit ? "HIT" : "MISS"}
-                    </Badge>
+                    <Badge
+                      tone={isHit ? "hit" : "miss"}
+                      label={isHit ? "HIT" : "MISS"}
+                      style={{ paddingVertical: 4, paddingHorizontal: 10 }}
+                    />
                   </View>
                 );
               })

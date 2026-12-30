@@ -334,6 +334,7 @@ class Hosted(unittest.TestCase):
         self.assertEqual(len(sched['games']), 1)
         self.assertEqual(sched['games'][0]['away']['tricode'], 'NYK')
         self.assertEqual(sched['games'][0]['home']['tricode'], 'BOS')
+        self.assertEqual(sched['games'][0]['date'], '2026-12-21')
         self.assertEqual(sched['games'][0]['arena'], 'TD Garden')
         self.assertTrue(sched['games'][0]['isUpcoming'])
 
@@ -621,6 +622,7 @@ class Hosted(unittest.TestCase):
             self.assertEqual(len(sched['games']), 1)
             self.assertEqual(sched['games'][0]['home']['teamId'], 1610612738)
             self.assertEqual(sched['games'][0]['away']['tricode'], 'NYK')
+            self.assertEqual(sched['games'][0]['date'], '2026-12-21')
             self.assertEqual(sched['games'][0]['arena'], 'TD Garden')
 
             ht, at, hp, ap = espn.matchup_data(1610612738, 1610612752, '2026-27')
@@ -802,3 +804,50 @@ class Hosted(unittest.TestCase):
         self.assertEqual(out[0]['away']['tricode'], 'NYK')
         self.assertEqual(out[0]['home']['tricode'], 'GSW')
         self.assertEqual(out[0]['winnerTricode'], 'GSW')
+
+    def test_recent_results_handles_utc_shifted_dates_like_mia_at_dal(self):
+        import espn
+
+        queried_urls = []
+        dec29_payload = {
+            'events': [{
+                'id': '401910214',
+                'date': '2026-12-30T01:00Z',
+                'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                'competitions': [{
+                    'competitors': [
+                        {'homeAway': 'away', 'team': {'abbreviation': 'MIA'}, 'score': '99'},
+                        {'homeAway': 'home', 'team': {'abbreviation': 'DAL'}, 'score': '115'},
+                    ]
+                }],
+            }]
+        }
+
+        def fake_get(url, timeout=10):
+            queried_urls.append(url)
+            if 'dates=20261229' in url:
+                return dec29_payload
+            return {'events': []}
+
+        now = datetime(2026, 12, 30, 4, 0, tzinfo=timezone.utc)
+        with patch('espn._get_json', side_effect=fake_get):
+            res = app.recent_results(dates=['2026-12-30'], now=now)
+
+        self.assertTrue(any('dates=20261230' in u for u in queried_urls))
+        self.assertTrue(any('dates=20261229' in u for u in queried_urls))
+        self.assertEqual(len(res['results']), 1)
+        item = res['results'][0]
+        self.assertEqual(item['gameId'], '401910214')
+        self.assertEqual(item['date'], '2026-12-29')
+        self.assertEqual(item['away'], {'tricode': 'MIA', 'score': 99})
+        self.assertEqual(item['home'], {'tricode': 'DAL', 'score': 115})
+        self.assertEqual(item['winnerTricode'], 'DAL')
+
+        # Deduplicate when both Dec 29 and Dec 30 are requested
+        queried_urls.clear()
+        with patch('espn._get_json', side_effect=fake_get):
+            deduped = espn.completed_games(dates=['2026-12-29', '2026-12-30'], now=now)
+        self.assertEqual(len(deduped), 1)
+        self.assertEqual(deduped[0]['gameId'], '401910214')
+        self.assertEqual(len(queried_urls), len(set(queried_urls)))
+
