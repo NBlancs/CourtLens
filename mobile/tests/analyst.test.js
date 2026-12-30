@@ -1093,4 +1093,42 @@ test("Parlay history helpers track, settle, summarize, filter, and enforce UI co
   assert.ok(boardSrc.includes("onRecordParlay"), "Board.js must invoke onRecordParlay");
 });
 
+test("Board preserves scroll position when returning from PlayerProfile", () => {
+  const { canRestoreScrollOffset } = require("../src/presentation");
+
+  // Always ready when target is top of screen
+  assert.equal(canRestoreScrollOffset(0, 0, 700), true);
+  assert.equal(canRestoreScrollOffset(-10, 500, 700), true);
+
+  // Not ready while shorter PlayerProfile content is still laid out
+  assert.equal(canRestoreScrollOffset(900, 650, 700), false);
+  assert.equal(canRestoreScrollOffset(900, 0, 700), false);
+
+  // Ready once full Board content height is measured
+  assert.equal(canRestoreScrollOffset(900, 2200, 700), true);
+  assert.equal(canRestoreScrollOffset(1500, 2200, 700), true);
+  assert.equal(canRestoreScrollOffset(1504, 2200, 700), true);
+
+  // Handles unknown viewport height (viewportHeight = 0)
+  assert.equal(canRestoreScrollOffset(900, 900, 0), false);
+  assert.equal(canRestoreScrollOffset(900, 1200, 0), true);
+
+  // App.js wiring
+  const appSrc = read("App");
+  assert.ok(appSrc.includes("canRestoreScrollOffset"), "App.js must use canRestoreScrollOffset");
+  assert.ok(appSrc.includes("pendingScrollY"), "App.js must track pendingScrollY");
+  assert.ok(appSrc.includes("onContentSizeChange"), "App.js must handle onContentSizeChange on ScrollView");
+  assert.ok(appSrc.includes("onLayout"), "App.js must handle onLayout on ScrollView");
+  assert.ok(appSrc.includes("onScrollBeginDrag"), "App.js must handle onScrollBeginDrag on ScrollView");
+
+  // Board.js keeps main Board view mounted while PlayerProfile is open
+  const boardSrc = read("src/Board");
+  assert.doesNotMatch(boardSrc, /if \(selectedPlayer\)\s*\{\s*return\s*\(\s*<PlayerProfile/);
+  assert.ok(
+    boardSrc.includes('display: selectedPlayer ? "none" : "flex"'),
+    'Board.js must hide (not unmount) the Board View when selectedPlayer is set',
+  );
+  assert.ok(boardSrc.includes("<PlayerProfile"), "Board.js must still render PlayerProfile");
+});
+
 

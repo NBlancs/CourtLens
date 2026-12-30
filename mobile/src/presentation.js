@@ -873,6 +873,14 @@ function pendingParlayDates(history) {
   return Array.from(seen).sort().slice(-14);
 }
 
+function canRestoreScrollOffset(targetY, contentHeight, viewportHeight = 0) {
+  if (!Number.isFinite(targetY) || targetY <= 0) return true;
+  if (!Number.isFinite(contentHeight) || contentHeight <= 0) return false;
+  const vh =
+    Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 0;
+  return vh > 0 ? contentHeight >= targetY + vh - 4 : contentHeight > targetY;
+}
+
 module.exports = {
   draftErrors,
   recentRows,
@@ -905,4 +913,5 @@ module.exports = {
   teamConference,
   filterTeamsByConference,
   groupTeamsByConference,
+  canRestoreScrollOffset,
 };

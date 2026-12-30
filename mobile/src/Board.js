@@ -440,22 +440,6 @@ export default function Board({
       }
     : undefined;
 
-  if (selectedPlayer) {
-    return (
-      <PlayerProfile
-        player={selectedPlayer}
-        teamLabel={playerTeamCode}
-        backLabel="Board"
-        onBack={closePlayer}
-        error={playerError}
-        detail={detail}
-        loading={loadingPlayer}
-        onPrefillProp={onPrefillProp}
-        onAskPlayer={handleAsk}
-      />
-    );
-  }
-
   const activeKey =
     expandedKey === null
       ? null
@@ -466,7 +450,26 @@ export default function Board({
           : null;
 
   return (
-    <View style={{ gap: spacing.sm }}>
+    <>
+      {selectedPlayer && (
+        <PlayerProfile
+          player={selectedPlayer}
+          teamLabel={playerTeamCode}
+          backLabel="Board"
+          onBack={closePlayer}
+          error={playerError}
+          detail={detail}
+          loading={loadingPlayer}
+          onPrefillProp={onPrefillProp}
+          onAskPlayer={handleAsk}
+        />
+      )}
+      <View
+        style={{
+          display: selectedPlayer ? "none" : "flex",
+          gap: spacing.sm,
+        }}
+      >
       <View
         style={{
           ...row,
@@ -1190,5 +1193,6 @@ export default function Board({
         </T>
       </View>
     </View>
+    </>
   );
 }

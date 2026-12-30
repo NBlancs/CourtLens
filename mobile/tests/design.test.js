@@ -114,14 +114,14 @@ test("App.js and app.config.js adhere to designs.md dark chrome, NBA fonts, and 
   const splashPlugin = cfg.plugins.find((p) => Array.isArray(p) && p[0] === "expo-splash-screen")[1];
   assert.equal(splashPlugin.dark.image, "./assets/courtlens-mark.png");
   assert.equal(splashPlugin.dark.backgroundColor, "#0A0C09");
-  assert.match(configSrc, /version:\s*"2\.6\.0"/);
-  assert.equal(cfg.android.versionCode, 16);
+  assert.match(configSrc, /version:\s*"2\.6\.1"/);
+  assert.equal(cfg.android.versionCode, 17);
   const pkg = JSON.parse(read("package.json"));
-  assert.equal(pkg.version, "2.6.0");
+  assert.equal(pkg.version, "2.6.1");
   assert.equal(require("../package-lock.json").version, pkg.version);
   assert.equal(cfg.android.package, "com.courtlens.mobile");
   const { APP_VERSION } = require("../src/update");
-  assert.equal(APP_VERSION, "2.6.0");
+  assert.equal(APP_VERSION, "2.6.1");
   assert.match(appSrc, /stored\.apiUrl \|\| defaultApiUrl/);
   assert.ok(!appSrc.includes("stored.apiUrl !== undefined"), "Empty stored apiUrl must fall back to EXPO_PUBLIC_API_URL");
 });

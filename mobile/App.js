@@ -59,6 +59,7 @@ import {
   ParlayHistorySheet,
 } from "./src/ParlayHistory";
 import {
+  canRestoreScrollOffset,
   pendingParlayDates,
   pendingResultDates,
   recordParlayPrediction,
@@ -572,8 +573,36 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
+  const pendingScrollY = useRef(null);
+  const pendingScrollTimer = useRef(null);
+  const scrollViewportH = useRef(0);
+  const scrollContentH = useRef(0);
+
+  function clearPendingScroll() {
+    if (pendingScrollTimer.current) {
+      clearTimeout(pendingScrollTimer.current);
+      pendingScrollTimer.current = null;
+    }
+    pendingScrollY.current = null;
+  }
+
+  function applyPendingScroll(contentH) {
+    const target = pendingScrollY.current;
+    if (target === null) return;
+    if (!canRestoreScrollOffset(target, contentH, scrollViewportH.current)) {
+      return;
+    }
+    clearPendingScroll();
+    scrollY.current = target;
+    scroll.current?.scrollTo({ y: target, animated: false });
+  }
+
+  useEffect(() => () => clearPendingScroll(), []);
+
   function go(t) {
+    clearPendingScroll();
     select(t);
+    scrollY.current = 0;
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
 
@@ -588,9 +617,17 @@ export default function App() {
     if (action === "back") y = history?.pop() || 0;
     else history?.push(scrollY.current);
     setProfiles((prev) => ({ ...prev, [tab]: action === "profile" }));
-    requestAnimationFrame(() =>
-      scroll.current?.scrollTo({ y, animated: false }),
-    );
+    clearPendingScroll();
+    pendingScrollY.current = y;
+    requestAnimationFrame(() => applyPendingScroll(scrollContentH.current));
+    pendingScrollTimer.current = setTimeout(() => {
+      if (pendingScrollY.current !== null) {
+        const target = pendingScrollY.current;
+        clearPendingScroll();
+        scrollY.current = target;
+        scroll.current?.scrollTo({ y: target, animated: false });
+      }
+    }, 450);
   }
 
   function add(draft) {
@@ -656,8 +693,18 @@ export default function App() {
 
               <ScrollView
                 ref={scroll}
+                onLayout={(e) => {
+                  scrollViewportH.current = e.nativeEvent.layout.height;
+                }}
+                onContentSizeChange={(_, h) => {
+                  scrollContentH.current = h;
+                  applyPendingScroll(h);
+                }}
+                onScrollBeginDrag={clearPendingScroll}
                 onScroll={(e) => {
-                  scrollY.current = e.nativeEvent.contentOffset.y;
+                  if (pendingScrollY.current === null) {
+                    scrollY.current = e.nativeEvent.contentOffset.y;
+                  }
                 }}
                 scrollEventThrottle={32}
                 keyboardShouldPersistTaps="handled"
