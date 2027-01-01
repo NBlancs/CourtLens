@@ -164,3 +164,12 @@ class Availability(unittest.TestCase):
             refreshed = app.matchup_preview(1, 2, '2026-27', tip=self.tip, now=self.now, refresh=True)
             self.assertEqual(ask.call_count, 3)
             self.assertFalse(refreshed['cached'])
+
+    def test_out_players_adjust_quarter_predictions(self):
+        base = app.compute_matchup_prediction(self.home, self.away, self.hp, self.ap)
+        pred, report = self.check_report()
+        self.assertIsNotNone(report)
+        self.assertEqual(len(base['quarters']), 4)
+        self.assertEqual(len(pred['quarters']), 4)
+        self.assertLess(pred['quarters'][0]['homeEdgePct'], base['quarters'][0]['homeEdgePct'])
+

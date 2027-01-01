@@ -21,7 +21,9 @@ import {
   row,
   useTheme,
   radii,
+  spacing,
 } from "./ui";
+import { quarterProjections } from "./presentation";
 import PlayerProfile from "./PlayerProfile";
 
 function formatTip(tipUtc, status) {
@@ -277,6 +279,126 @@ export default function MatchupView({
               </View>
             </View>
           </View>
+
+          {(() => {
+            const quarters = quarterProjections(matchup);
+            if (quarters.length !== 4) return null;
+            return (
+              <View style={{ gap: spacing.sm }}>
+                <T
+                  display
+                  bold
+                  uppercase
+                  size={12}
+                  letterSpacing={0.8}
+                  color={colors.textSecondary}
+                >
+                  Quarter Winners
+                </T>
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  {quarters.map((q) => (
+                    <View
+                      key={q.label}
+                      style={{
+                        flex: 1,
+                        backgroundColor: colors.surfaceElevated,
+                        borderRadius: radii.stripCell,
+                        borderWidth: 1,
+                        borderColor: colors.borderSubtle,
+                        alignItems: "center",
+                        paddingVertical: 6,
+                        paddingHorizontal: 4,
+                        gap: 2,
+                      }}
+                    >
+                      <T
+                        display
+                        bold
+                        size={11}
+                        letterSpacing={0.5}
+                        color={colors.textSecondary}
+                      >
+                        {q.label}
+                      </T>
+                      <TeamLogo team={q.predictedWinner} size={18} />
+                      <T
+                        display
+                        bold
+                        size={13}
+                        color={
+                          q.confidence === "Toss-Up"
+                            ? colors.warnText
+                            : colors.accent
+                        }
+                      >
+                        {q.predictedWinner.tricode}
+                      </T>
+                      <T
+                        display
+                        bold
+                        tabular
+                        size={11}
+                        color={colors.textPrimary}
+                      >
+                        {`${q.winnerEdgePct}%`}
+                      </T>
+                    </View>
+                  ))}
+                </View>
+                <View style={{ gap: 6 }}>
+                  {quarters.map((q) => {
+                    const qMargin =
+                      q.marginEstimate > 0
+                        ? `${homeCode} +${q.marginEstimate}`
+                        : q.marginEstimate < 0
+                          ? `${awayCode} +${Math.abs(q.marginEstimate)}`
+                          : "Even";
+                    return (
+                      <View
+                        key={`${q.label}-row`}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: spacing.sm,
+                          backgroundColor: colors.surfaceElevated,
+                          borderRadius: radii.tile,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle,
+                          paddingHorizontal: 10,
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <T
+                          display
+                          bold
+                          size={13}
+                          color={colors.accent}
+                          style={{ width: 24 }}
+                        >
+                          {q.label}
+                        </T>
+                        <TeamLogo team={q.predictedWinner} size={20} />
+                        <View style={{ flex: 1 }}>
+                          <T display bold size={13} color={colors.textPrimary}>
+                            {`${q.predictedWinner.tricode} · ${q.winnerEdgePct}%`}
+                          </T>
+                          <T size={11} color={colors.textSecondary}>
+                            {q.basis}
+                          </T>
+                        </View>
+                        <Badge
+                          label={qMargin}
+                          sublabel={q.confidence}
+                          tone={q.confidence === "Toss-Up" ? "warn" : "hit"}
+                          style={{ paddingVertical: 2, paddingHorizontal: 8 }}
+                        />
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            );
+          })()}
 
           <T
             display

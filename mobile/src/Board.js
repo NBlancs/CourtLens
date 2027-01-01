@@ -16,12 +16,14 @@ import {
   boardCacheKey,
   boardGames,
   buildParlayGamesPayload,
+  buildQuarterParlay,
   completedResultsFromSchedule,
   confirmedStarters,
   formatChatTime,
   parlaySlateKey,
   projectedLeaders,
   pruneBoardCache,
+  quarterProjections,
   strengthAdjustment,
   uncachedBoardGames,
 } from "./presentation";
@@ -120,6 +122,7 @@ export default function Board({
   const [playerError, setPlayerError] = useState("");
 
   const [parlay, setParlay] = useState(null);
+  const [parlayMode, setParlayMode] = useState("Player Props");
   const [parlayBusy, setParlayBusy] = useState(false);
   const [parlayError, setParlayError] = useState("");
   const [parlaySourcesOpen, setParlaySourcesOpen] = useState(false);
@@ -519,70 +522,264 @@ export default function Board({
         </Callout>
       )}
 
-      {games.length > 0 && (
-        <Card variant="slip" style={{ gap: spacing.sm }}>
-          <View
-            style={{
-              ...row,
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Layers size={16} color={colors.accent} />
-              <T display bold uppercase size={16} color={colors.textPrimary}>
-                Suggested Parlay
-              </T>
-              {parlay?.cached && (
-                <Badge
-                  label="CACHED"
-                  tone="push"
-                  style={{ paddingVertical: 2, paddingHorizontal: 6 }}
-                />
+      {games.length > 0 && (() => {
+        const quarterParlay = buildQuarterParlay(games, forecasts, 3);
+        return (
+          <Card variant="slip" style={{ gap: spacing.sm }}>
+            <View
+              style={{
+                ...row,
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Layers size={16} color={colors.accent} />
+                <T display bold uppercase size={16} color={colors.textPrimary}>
+                  Suggested Parlay
+                </T>
+                {parlayMode === "Player Props" && parlay?.cached && (
+                  <Badge
+                    label="CACHED"
+                    tone="push"
+                    style={{ paddingVertical: 2, paddingHorizontal: 6 }}
+                  />
+                )}
+              </View>
+              {parlayMode === "Player Props" && (
+                <Button
+                  icon={RefreshCw}
+                  disabled={parlayBusy}
+                  onPress={() => loadParlay(games, forecasts, true)}
+                >
+                  {parlayBusy ? "Searching…" : "Refresh"}
+                </Button>
               )}
             </View>
-            <Button
-              icon={RefreshCw}
-              disabled={parlayBusy}
-              onPress={() => loadParlay(games, forecasts, true)}
-            >
-              {parlayBusy ? "Searching…" : "Refresh"}
-            </Button>
-          </View>
 
-          {parlayBusy && !parlay && (
-            <Callout tone="push">
-              Checking latest NBA news and lineups with DeepSeek…
-            </Callout>
-          )}
-          {!!parlayError && <Callout tone="miss">{parlayError}</Callout>}
+            <Choice
+              variant="segmented"
+              items={["Player Props", "Quarter Winners"]}
+              value={parlayMode}
+              set={setParlayMode}
+            />
 
-          {parlay && (
-            <>
-              <T size={12} color={colors.textSecondary}>
-                {[
-                  parlay.nbaDate,
-                  formatChatTime(parlay.asOf),
-                  "DeepSeek Web Search",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </T>
-              {!!parlay.summary && (
-                <T size={13} color={colors.textPrimary}>
-                  {parlay.summary}
+            {parlayMode === "Player Props" ? (
+              <>
+                {parlayBusy && !parlay && (
+                  <Callout tone="push">
+                    Checking latest NBA news and lineups with DeepSeek…
+                  </Callout>
+                )}
+                {!!parlayError && <Callout tone="miss">{parlayError}</Callout>}
+
+                {parlay && (
+                  <>
+                    <T size={12} color={colors.textSecondary}>
+                      {[
+                        parlay.nbaDate,
+                        formatChatTime(parlay.asOf),
+                        "DeepSeek Web Search",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </T>
+                    {!!parlay.summary && (
+                      <T size={13} color={colors.textPrimary}>
+                        {parlay.summary}
+                      </T>
+                    )}
+                    {parlay.legs?.length >= 2 ? (
+                      <View style={{ gap: spacing.sm }}>
+                        {parlay.legs.map((leg, idx) => {
+                          const lineText =
+                            leg.side === "At least"
+                              ? `${leg.line}+ ${leg.market}`
+                              : `${leg.side} ${leg.line} ${leg.market}`;
+                          return (
+                            <View
+                              key={`${leg.player}-${leg.market}-${idx}`}
+                              style={{
+                                gap: 6,
+                                padding: spacing.sm,
+                                borderRadius: radii.tile,
+                                backgroundColor: colors.surface,
+                                borderWidth: 1,
+                                borderColor: colors.borderSubtle,
+                              }}
+                            >
+                              <View
+                                style={{
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 8,
+                                }}
+                              >
+                                <Headshot player={leg.player} size={36} />
+                                <TeamLogo team={leg.team} size={18} optional />
+                                <View style={{ flex: 1 }}>
+                                  <T display bold uppercase size={15}>
+                                    {leg.player}
+                                  </T>
+                                  <T size={12} color={colors.textSecondary}>
+                                    {leg.team} vs {leg.opponent}
+                                  </T>
+                                </View>
+                                <T
+                                  display
+                                  weight="800"
+                                  tabular
+                                  uppercase
+                                  size={15}
+                                  color={colors.accent}
+                                >
+                                  {lineText}
+                                </T>
+                              </View>
+                              <View
+                                style={{
+                                  flexDirection: "row",
+                                  flexWrap: "wrap",
+                                  gap: 6,
+                                }}
+                              >
+                                <Badge
+                                  label={String(
+                                    leg.confidence || "Moderate Lean",
+                                  ).toUpperCase()}
+                                  tone={
+                                    leg.confidence === "Strong Lean"
+                                      ? "hit"
+                                      : "warn"
+                                  }
+                                  style={{
+                                    paddingVertical: 2,
+                                    paddingHorizontal: 6,
+                                  }}
+                                />
+                                <Badge
+                                  label={String(
+                                    leg.availability || "Unknown",
+                                  ).toUpperCase()}
+                                  tone={
+                                    leg.availability === "Available"
+                                      ? "hit"
+                                      : "warn"
+                                  }
+                                  style={{
+                                    paddingVertical: 2,
+                                    paddingHorizontal: 6,
+                                  }}
+                                />
+                              </View>
+                              <T size={12} color={colors.textPrimary}>
+                                {leg.reason}
+                              </T>
+                              {!!leg.caution && (
+                                <T size={11} color={colors.warnText}>
+                                  Caution: {leg.caution}
+                                </T>
+                              )}
+                              {onPrefillProp && (
+                                <Button
+                                  onPress={() =>
+                                    onPrefillProp({
+                                      player: leg.player,
+                                      team: leg.team,
+                                      opponent: leg.opponent,
+                                      market: leg.market,
+                                      side: leg.side,
+                                      line: String(leg.line),
+                                      notes: leg.reason,
+                                      verified: false,
+                                    })
+                                  }
+                                >
+                                  Draft in PickLab
+                                </Button>
+                              )}
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <T size={12} color={colors.textSecondary}>
+                        No verified 2-leg parlay qualified for this slate.
+                      </T>
+                    )}
+
+                    {!!parlay.citations?.length && (
+                      <View style={{ gap: 6 }}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: parlaySourcesOpen }}
+                          onPress={() =>
+                            setParlaySourcesOpen(!parlaySourcesOpen)
+                          }
+                          style={{
+                            minHeight: 44,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                          }}
+                        >
+                          <T
+                            display
+                            bold
+                            uppercase
+                            size={11}
+                            letterSpacing={0.7}
+                            color={colors.textSecondary}
+                          >
+                            {`Sources (${parlay.citations.length})`}
+                          </T>
+                          {parlaySourcesOpen ? (
+                            <ChevronUp size={16} color={colors.accent} />
+                          ) : (
+                            <ChevronDown size={16} color={colors.accent} />
+                          )}
+                        </Pressable>
+                        {parlaySourcesOpen &&
+                          parlay.citations.map((url) => (
+                            <Pressable
+                              key={url}
+                              accessibilityRole="link"
+                              onPress={() => Linking.openURL(url).catch(() => {})}
+                              style={{
+                                minHeight: 44,
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 6,
+                              }}
+                            >
+                              <ExternalLink size={12} color={colors.accent} />
+                              <T
+                                size={12}
+                                color={colors.accent}
+                                style={{ flex: 1 }}
+                              >
+                                {url}
+                              </T>
+                            </Pressable>
+                          ))}
+                      </View>
+                    )}
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <T size={12} tabular color={colors.textSecondary}>
+                  {`${quarterParlay.readyGames}/${quarterParlay.totalGames} games analyzed · L7 Quarter & Rotation Model`}
                 </T>
-              )}
-              {parlay.legs?.length >= 2 ? (
-                <View style={{ gap: spacing.sm }}>
-                  {parlay.legs.map((leg, idx) => {
-                    const lineText =
-                      leg.side === "At least"
-                        ? `${leg.line}+ ${leg.market}`
-                        : `${leg.side} ${leg.line} ${leg.market}`;
-                    return (
+                <T size={13} color={colors.textPrimary}>
+                  {quarterParlay.summary}
+                </T>
+                {quarterParlay.legs.length >= 2 ? (
+                  <View style={{ gap: spacing.sm }}>
+                    {quarterParlay.legs.map((leg) => (
                       <View
-                        key={`${leg.player}-${leg.market}-${idx}`}
+                        key={`${leg.gameId}-${leg.label}`}
                         style={{
                           gap: 6,
                           padding: spacing.sm,
@@ -599,26 +796,41 @@ export default function Board({
                             gap: 8,
                           }}
                         >
-                          <Headshot player={leg.player} size={36} />
-                          <TeamLogo team={leg.team} size={18} optional />
+                          <TeamLogo team={leg.winner} size={32} />
                           <View style={{ flex: 1 }}>
-                            <T display bold uppercase size={15}>
-                              {leg.player}
+                            <T
+                              display
+                              bold
+                              uppercase
+                              size={15}
+                              color={colors.accent}
+                            >
+                              {`${leg.label} WINNER · ${leg.winner.tricode}`}
                             </T>
-                            <T size={12} color={colors.textSecondary}>
-                              {leg.team} vs {leg.opponent}
+                            <T size={12} tabular color={colors.textSecondary}>
+                              {`${leg.away} @ ${leg.home} · Full game: ${leg.fullGameWinner} ${leg.fullGamePct}%`}
                             </T>
                           </View>
-                          <T
-                            display
-                            weight="800"
-                            tabular
-                            uppercase
-                            size={15}
-                            color={colors.accent}
-                          >
-                            {lineText}
-                          </T>
+                          <View style={{ alignItems: "flex-end", gap: 2 }}>
+                            <T
+                              display
+                              weight="800"
+                              tabular
+                              size={16}
+                              color={colors.textPrimary}
+                            >
+                              {`${leg.edgePct}%`}
+                            </T>
+                            <T
+                              display
+                              bold
+                              tabular
+                              size={11}
+                              color={colors.textSecondary}
+                            >
+                              {`${leg.winner.tricode} +${Math.abs(leg.marginEstimate)}`}
+                            </T>
+                          </View>
                         </View>
                         <View
                           style={{
@@ -628,120 +840,35 @@ export default function Board({
                           }}
                         >
                           <Badge
-                            label={String(
-                              leg.confidence || "Moderate Lean",
-                            ).toUpperCase()}
-                            tone={
-                              leg.confidence === "Strong Lean" ? "hit" : "warn"
-                            }
-                            style={{ paddingVertical: 2, paddingHorizontal: 6 }}
-                          />
-                          <Badge
-                            label={String(
-                              leg.availability || "Unknown",
-                            ).toUpperCase()}
-                            tone={
-                              leg.availability === "Available" ? "hit" : "warn"
-                            }
+                            label={String(leg.confidence || "Toss-Up").toUpperCase()}
+                            tone={leg.confidence === "Toss-Up" ? "warn" : "hit"}
                             style={{ paddingVertical: 2, paddingHorizontal: 6 }}
                           />
                         </View>
                         <T size={12} color={colors.textPrimary}>
-                          {leg.reason}
+                          {leg.basis}
                         </T>
-                        {!!leg.caution && (
-                          <T size={11} color={colors.warnText}>
-                            Caution: {leg.caution}
-                          </T>
-                        )}
-                        {onPrefillProp && (
-                          <Button
-                            onPress={() =>
-                              onPrefillProp({
-                                player: leg.player,
-                                team: leg.team,
-                                opponent: leg.opponent,
-                                market: leg.market,
-                                side: leg.side,
-                                line: String(leg.line),
-                                notes: leg.reason,
-                                verified: false,
-                              })
-                            }
-                          >
-                            Draft in PickLab
-                          </Button>
-                        )}
                       </View>
-                    );
-                  })}
-                </View>
-              ) : (
-                <T size={12} color={colors.textSecondary}>
-                  No verified 2-leg parlay qualified for this slate.
-                </T>
-              )}
-
-              {!!parlay.citations?.length && (
-                <View style={{ gap: 6 }}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: parlaySourcesOpen }}
-                    onPress={() => setParlaySourcesOpen(!parlaySourcesOpen)}
-                    style={{
-                      minHeight: 44,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <T
-                      display
-                      bold
-                      uppercase
-                      size={11}
-                      letterSpacing={0.7}
-                      color={colors.textSecondary}
-                    >
-                      {`Sources (${parlay.citations.length})`}
-                    </T>
-                    {parlaySourcesOpen ? (
-                      <ChevronUp size={16} color={colors.accent} />
-                    ) : (
-                      <ChevronDown size={16} color={colors.accent} />
-                    )}
-                  </Pressable>
-                  {parlaySourcesOpen &&
-                    parlay.citations.map((url) => (
-                      <Pressable
-                        key={url}
-                        accessibilityRole="link"
-                        onPress={() => Linking.openURL(url).catch(() => {})}
-                        style={{
-                          minHeight: 44,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <ExternalLink size={12} color={colors.accent} />
-                        <T size={12} color={colors.accent} style={{ flex: 1 }}>
-                          {url}
-                        </T>
-                      </Pressable>
                     ))}
-                </View>
-              )}
-            </>
-          )}
+                  </View>
+                ) : (
+                  <Callout tone="push">
+                    {quarterParlay.readyGames
+                      ? "Need at least 2 projected games to build a quarter parlay."
+                      : "Loading upcoming game projections for quarter winner leans…"}
+                  </Callout>
+                )}
+              </>
+            )}
 
-          <T size={11} color={colors.textSecondary}>
-            Experimental AI parlay lean — not win probabilities. Verify live
-            sportsbook lines, official starting lineups, and odds before tip.
-            Bet at your own risk.
-          </T>
-        </Card>
-      )}
+            <T size={11} color={colors.textSecondary}>
+              Experimental AI & quarter winner leans — not win probabilities.
+              Verify live sportsbook lines, official starting lineups, and odds
+              before tip. Bet at your own risk.
+            </T>
+          </Card>
+        );
+      })()}
 
       {games.map((g) => {
         const k = gameKey(g);
@@ -766,6 +893,7 @@ export default function Board({
         const adj = strengthAdjustment(matchup, homeCode, awayCode);
         const awayStarters = confirmedStarters(matchup, awayCode);
         const homeStarters = confirmedStarters(matchup, homeCode);
+        const quarters = quarterProjections(matchup);
         const winner = pred?.predictedWinner;
         const winnerPct =
           winner?.side === "home" ? pred?.homeEdgePct : pred?.awayEdgePct;
@@ -910,6 +1038,71 @@ export default function Board({
                       Availability unknown · Stats-only baseline
                     </T>
                   )}
+
+                  {quarters.length === 4 && (
+                    <View style={{ gap: 4, paddingTop: 4 }}>
+                      <T
+                        display
+                        bold
+                        uppercase
+                        size={11}
+                        letterSpacing={0.6}
+                        color={colors.textSecondary}
+                      >
+                        Quarter Winners
+                      </T>
+                      <View style={{ flexDirection: "row", gap: 6 }}>
+                        {quarters.map((q) => (
+                          <View
+                            key={q.label}
+                            style={{
+                              flex: 1,
+                              backgroundColor: colors.surfaceElevated,
+                              borderRadius: radii.stripCell,
+                              borderWidth: 1,
+                              borderColor: colors.borderSubtle,
+                              alignItems: "center",
+                              paddingVertical: 6,
+                              paddingHorizontal: 4,
+                              gap: 2,
+                            }}
+                          >
+                            <T
+                              display
+                              bold
+                              size={11}
+                              letterSpacing={0.5}
+                              color={colors.textSecondary}
+                            >
+                              {q.label}
+                            </T>
+                            <TeamLogo team={q.predictedWinner} size={16} />
+                            <T
+                              display
+                              bold
+                              size={13}
+                              color={
+                                q.confidence === "Toss-Up"
+                                  ? colors.warnText
+                                  : colors.accent
+                              }
+                            >
+                              {q.predictedWinner.tricode}
+                            </T>
+                            <T
+                              display
+                              bold
+                              tabular
+                              size={11}
+                              color={colors.textPrimary}
+                            >
+                              {`${q.winnerEdgePct}%`}
+                            </T>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+                  )}
                 </View>
               )}
             </Pressable>
@@ -936,6 +1129,83 @@ export default function Board({
                 )}
                 {entry.status === "ready" && (
                   <>
+                    {quarters.length === 4 && (
+                      <View
+                        style={{
+                          gap: 6,
+                          padding: spacing.sm,
+                          borderRadius: radii.tile,
+                          backgroundColor: colors.surfaceElevated,
+                          borderWidth: 1,
+                          borderColor: colors.borderSubtle,
+                        }}
+                      >
+                        <T
+                          display
+                          bold
+                          uppercase
+                          size={12}
+                          letterSpacing={0.6}
+                          color={colors.accent}
+                        >
+                          Quarter-by-Quarter Projection
+                        </T>
+                        {quarters.map((q, idx) => {
+                          const qMargin =
+                            q.marginEstimate > 0
+                              ? `${homeCode} +${q.marginEstimate}`
+                              : q.marginEstimate < 0
+                                ? `${awayCode} +${Math.abs(q.marginEstimate)}`
+                                : "Even";
+                          return (
+                            <View
+                              key={q.label}
+                              style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: spacing.sm,
+                                paddingTop: idx === 0 ? 2 : 6,
+                                borderTopWidth: idx === 0 ? 0 : 1,
+                                borderColor: colors.borderSubtle,
+                              }}
+                            >
+                              <T
+                                display
+                                bold
+                                size={13}
+                                color={colors.accent}
+                                style={{ width: 24 }}
+                              >
+                                {q.label}
+                              </T>
+                              <TeamLogo team={q.predictedWinner} size={20} />
+                              <View style={{ flex: 1 }}>
+                                <T
+                                  display
+                                  bold
+                                  size={13}
+                                  color={colors.textPrimary}
+                                >
+                                  {`${q.predictedWinner.tricode} · ${q.winnerEdgePct}%`}
+                                </T>
+                                <T size={11} color={colors.textSecondary}>
+                                  {q.basis}
+                                </T>
+                              </View>
+                              <Badge
+                                label={qMargin}
+                                sublabel={q.confidence}
+                                tone={q.confidence === "Toss-Up" ? "warn" : "hit"}
+                                style={{
+                                  paddingVertical: 2,
+                                  paddingHorizontal: 8,
+                                }}
+                              />
+                            </View>
+                          );
+                        })}
+                      </View>
+                    )}
                     <View
                       style={{
                         gap: 6,

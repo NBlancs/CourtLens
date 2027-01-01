@@ -1131,4 +1131,148 @@ test("Board preserves scroll position when returning from PlayerProfile", () => 
   assert.ok(boardSrc.includes("<PlayerProfile"), "Board.js must still render PlayerProfile");
 });
 
+test("Quarter winner projections, Quarter Winners parlay builder, cache upgrade, and Board/MatchupView UI contracts", () => {
+  const {
+    quarterProjections,
+    uncachedBoardGames,
+    boardCacheKey,
+    buildQuarterParlay,
+    buildParlayGamesPayload,
+  } = require("../src/presentation");
+
+  const makeQuarters = (defs) =>
+    defs.map(([winner, side, homePct, margin, conf], i) => ({
+      quarter: i + 1,
+      label: `Q${i + 1}`,
+      predictedWinner: { side, teamId: side === "home" ? 1 : 2, name: winner, tricode: winner },
+      homeEdgePct: homePct,
+      awayEdgePct: 100 - homePct,
+      marginEstimate: margin,
+      confidence: conf,
+      basis: `L7 Q${i + 1} basis`,
+    }));
+
+  const m1 = {
+    prediction: {
+      predictedWinner: { side: "home", tricode: "BOS", name: "Boston Celtics" },
+      homeEdgePct: 62,
+      awayEdgePct: 38,
+      quarters: makeQuarters([
+        ["BOS", "home", 66, 2.8, "Strong Lean"],
+        ["CLE", "away", 44, -1.1, "Moderate Lean"],
+        ["BOS", "home", 58, 1.5, "Moderate Lean"],
+        ["BOS", "home", 54, 0.8, "Moderate Lean"],
+      ]),
+    },
+  };
+  const m2 = {
+    prediction: {
+      predictedWinner: { side: "away", tricode: "DEN", name: "Denver Nuggets" },
+      homeEdgePct: 36,
+      awayEdgePct: 64,
+      quarters: makeQuarters([
+        ["LAL", "home", 52, 0.4, "Toss-Up"],
+        ["DEN", "away", 42, -1.6, "Moderate Lean"],
+        ["DEN", "away", 31, -3.4, "Strong Lean"],
+        ["DEN", "away", 40, -1.8, "Strong Lean"],
+      ]),
+    },
+  };
+  const m3 = {
+    prediction: {
+      predictedWinner: { side: "home", tricode: "OKC", name: "Oklahoma City Thunder" },
+      homeEdgePct: 59,
+      awayEdgePct: 41,
+      quarters: makeQuarters([
+        ["OKC", "home", 61, 2.1, "Strong Lean"],
+        ["MIA", "away", 46, -0.7, "Moderate Lean"],
+        ["OKC", "home", 57, 1.2, "Moderate Lean"],
+        ["OKC", "home", 63, 2.5, "Strong Lean"],
+      ]),
+    },
+  };
+
+  // quarterProjections validation & winnerEdgePct
+  assert.deepEqual(quarterProjections(null), []);
+  assert.deepEqual(quarterProjections({ prediction: { quarters: [{}] } }), []);
+  const q1 = quarterProjections(m1);
+  assert.equal(q1.length, 4);
+  assert.equal(q1[0].winnerEdgePct, 66);
+  assert.equal(q1[1].winnerEdgePct, 56);
+  assert.equal(q1[1].predictedWinner.tricode, "CLE");
+
+  // uncachedBoardGames upgrades legacy cached prediction lacking quarters, keeps non-prediction cache entries
+  const g1 = { gameId: "1", tipUtc: "2027-01-02T00:00Z", away: { tricode: "CLE" }, home: { tricode: "BOS" } };
+  const g2 = { gameId: "2", tipUtc: "2027-01-02T01:00Z", away: { tricode: "DEN" }, home: { tricode: "LAL" } };
+  const g3 = { gameId: "3", tipUtc: "2027-01-02T02:00Z", away: { tricode: "MIA" }, home: { tricode: "OKC" } };
+  const g1Dup = { gameId: "99", tipUtc: "2027-01-02T00:30Z", away: { tricode: "BOS" }, home: { tricode: "CLE" } };
+  const cache = {
+    [boardCacheKey(g1)]: { status: "ready", data: { ok: true } },
+    [boardCacheKey(g2)]: { status: "ready", data: { prediction: { predictedWinner: { tricode: "DEN" } } } },
+    [boardCacheKey(g3)]: { status: "ready", data: m3 },
+  };
+  assert.deepEqual(
+    uncachedBoardGames([g1, g2, g3], cache).map((g) => g.gameId),
+    ["2"],
+  );
+
+  // buildQuarterParlay returns empty legs when fewer than 2 ready games exist
+  const few = buildQuarterParlay([g1, g2], { "1": { status: "ready", data: m1 } }, 3);
+  assert.equal(few.legs.length, 0);
+  assert.equal(few.readyGames, 1);
+
+  // buildQuarterParlay selects 1 highest-conviction quarter leg per distinct game, sorted desc
+  const parlay = buildQuarterParlay(
+    [g1, g1Dup, g2, g3],
+    {
+      "1": { status: "ready", data: m1 },
+      "99": { status: "ready", data: m1 },
+      "2": { status: "ready", data: m2 },
+      "3": { status: "ready", data: m3 },
+    },
+    3,
+  );
+  assert.equal(parlay.legs.length, 3);
+  assert.deepEqual(
+    parlay.legs.map((l) => [l.label, l.winner.tricode, l.edgePct]),
+    [
+      ["Q3", "DEN", 69],
+      ["Q1", "BOS", 66],
+      ["Q4", "OKC", 63],
+    ],
+  );
+  assert.equal(parlay.legs[0].fullGameWinner, "DEN");
+  assert.equal(parlay.legs[0].fullGamePct, 64);
+  assert.equal(parlay.legs[0].marginEstimate, -3.4);
+  assert.equal(parlay.legs[0].confidence, "Strong Lean");
+  assert.equal(parlay.legs[0].basis, "L7 Q3 basis");
+
+  // buildParlayGamesPayload includes quarterWinners when present and omits when absent
+  const payload = buildParlayGamesPayload([g1, g2], {
+    "1": { status: "ready", data: m1 },
+    "2": { status: "ready", data: { prediction: { predictedWinner: { tricode: "DEN" } } } },
+  });
+  assert.deepEqual(payload[0].quarterWinners, { Q1: "BOS", Q2: "CLE", Q3: "BOS", Q4: "BOS" });
+  assert.equal(payload[1].quarterWinners, undefined);
+
+  // UI source contracts
+  const boardSrc = read("src/Board");
+  for (const token of [
+    "quarterProjections",
+    "buildQuarterParlay",
+    '["Player Props", "Quarter Winners"]',
+    "Quarter Winners",
+    "Quarter-by-Quarter",
+  ]) {
+    assert.ok(boardSrc.includes(token), `Board.js missing ${token}`);
+  }
+  assert.doesNotMatch(boardSrc, /sample|Add prop|Sparkles/);
+  assert.doesNotMatch(boardSrc, /minHeight: (?:3\d|4[0-3])\b/);
+
+  const mvSrc = read("src/MatchupView");
+  assert.ok(mvSrc.includes("quarterProjections"), "MatchupView.js must use quarterProjections");
+  assert.ok(mvSrc.includes("Quarter Winners"), "MatchupView.js must render Quarter Winners");
+  assert.match(mvSrc, /import\s*\{[^}]*\bspacing\b[^}]*\}/, "MatchupView.js must import spacing");
+});
+
 

@@ -242,6 +242,93 @@ def recent_results(dates=None, now=None, include_players=False):
     results = espn.completed_games(dates=dates, now=now, include_players=bool(include_players))
     return dict(results=results, asOf=now.isoformat())
 
+def compute_quarter_predictions(home_team, away_team, home_players, away_players):
+    clamp = lambda x: max(-1.0, min(1.0, float(x)))
+    f = lambda d, k, default=0.0: float(d.get(k) if d.get(k) is not None else default)
+
+    h_wp, a_wp = f(home_team, 'W_PCT', 0.5), f(away_team, 'W_PCT', 0.5)
+    h_pm, a_pm = f(home_team, 'PLUS_MINUS', 0.0), f(away_team, 'PLUS_MINUS', 0.0)
+    h_pts, a_pts = f(home_team, 'PTS', 110.0), f(away_team, 'PTS', 110.0)
+    h_fg, a_fg = f(home_team, 'FG_PCT', 0.46), f(away_team, 'FG_PCT', 0.46)
+    h_fg3, a_fg3 = f(home_team, 'FG3_PCT', 0.36), f(away_team, 'FG3_PCT', 0.36)
+    h_reb, a_reb = f(home_team, 'REB', 43.0), f(away_team, 'REB', 43.0)
+    h_ast, a_ast = f(home_team, 'AST', 25.0), f(away_team, 'AST', 25.0)
+    h_tov, a_tov = f(home_team, 'TOV', 14.0), f(away_team, 'TOV', 14.0)
+
+    h_sorted = sorted(home_players or (), key=lambda x: -f(x, 'PTS', 0.0))
+    a_sorted = sorted(away_players or (), key=lambda x: -f(x, 'PTS', 0.0))
+    h_top3 = sum(f(p, 'PTS', 0.0) for p in h_sorted[:3])
+    a_top3 = sum(f(p, 'PTS', 0.0) for p in a_sorted[:3])
+    h_top5 = sum(f(p, 'PTS', 0.0) for p in h_sorted[:5])
+    a_top5 = sum(f(p, 'PTS', 0.0) for p in a_sorted[:5])
+    h_bench = sum(f(p, 'PTS', 0.0) for p in h_sorted[5:10]) if len(h_sorted) > 5 else h_top5 * 0.35
+    a_bench = sum(f(p, 'PTS', 0.0) for p in a_sorted[5:10]) if len(a_sorted) > 5 else a_top5 * 0.35
+
+    wp_edge = clamp((h_wp - a_wp) / 0.40)
+    pm_edge = clamp((h_pm - a_pm) / 14.0)
+    shoot_edge = clamp(((h_pts - a_pts) / 16.0) * 0.5 + ((h_fg - a_fg) / 0.06) * 0.3 + ((h_fg3 - a_fg3) / 0.06) * 0.2)
+    ctrl_edge = clamp(((h_reb - a_reb) / 8.0) * 0.35 + ((h_ast - a_ast) / 6.0) * 0.35 + ((a_tov - h_tov) / 4.0) * 0.30)
+    starter_edge = clamp((h_top5 - a_top5) / 25.0)
+    bench_edge = clamp((h_bench - a_bench) / 20.0)
+    closer_edge = clamp((h_top3 - a_top3) / 18.0)
+
+    home_code = home_team.get('TEAM_ABBREVIATION', 'HOME')
+    away_code = away_team.get('TEAM_ABBREVIATION', 'AWAY')
+    h_splits = home_team.get('QUARTER_SPLITS') if isinstance(home_team.get('QUARTER_SPLITS'), dict) else {}
+    a_splits = away_team.get('QUARTER_SPLITS') if isinstance(away_team.get('QUARTER_SPLITS'), dict) else {}
+
+    profiles = (
+        (1, 'Q1', 'Opening starters & shooting', clamp(0.32 * starter_edge + 0.26 * shoot_edge + 0.22 * pm_edge + 0.12 * wp_edge + 0.08 * 0.35)),
+        (2, 'Q2', 'Bench rotation & boards', clamp(0.38 * bench_edge + 0.24 * ctrl_edge + 0.20 * pm_edge + 0.12 * shoot_edge + 0.06 * 0.20)),
+        (3, 'Q3', 'Halftime adjustments & starters', clamp(0.30 * pm_edge + 0.26 * starter_edge + 0.22 * shoot_edge + 0.14 * wp_edge + 0.08 * 0.20)),
+        (4, 'Q4', 'Closing lineup, ball control & home court', clamp(0.28 * closer_edge + 0.26 * ctrl_edge + 0.24 * pm_edge + 0.12 * wp_edge + 0.10 * 0.45)),
+    )
+
+    out = []
+    for q_num, label, focus, profile_score in profiles:
+        h_q = h_splits.get(label) if isinstance(h_splits.get(label), dict) else None
+        a_q = a_splits.get(label) if isinstance(a_splits.get(label), dict) else None
+        if h_q and a_q and int(h_q.get('games') or 0) >= 3 and int(a_q.get('games') or 0) >= 3:
+            split_diff = f(h_q, 'diff') - f(a_q, 'diff')
+            split_wr = f(h_q, 'winRate', 0.5) - f(a_q, 'winRate', 0.5)
+            split_score = clamp((split_diff / 10.0) * 0.65 + (split_wr / 0.60) * 0.35)
+            sample_games = min(int(h_q['games']), int(a_q['games']))
+            split_weight = 0.60 * min(sample_games, 7) / 7.0
+            blended = clamp(split_weight * split_score + (1.0 - split_weight) * profile_score)
+            q_margin = round(split_diff * 0.35 + blended * 2.8, 1)
+            basis = f"L{sample_games} {label}: {home_code} {f(h_q, 'diff'):+.1f} vs {away_code} {f(a_q, 'diff'):+.1f} · {focus}"
+        else:
+            blended = profile_score
+            q_margin = round(((h_pm - a_pm) * 0.25) * 0.45 + blended * 2.8, 1)
+            basis = f"{focus} (season & active rotation baseline)"
+
+        q_home_pct = max(20, min(80, round(50 + blended * 28)))
+        q_away_pct = 100 - q_home_pct
+        q_home_fav = q_home_pct >= 50
+        winner_team = home_team if q_home_fav else away_team
+        q_diff = abs(q_home_pct - q_away_pct)
+        q_conf = 'Strong Lean' if q_diff >= 16 else 'Moderate Lean' if q_diff >= 6 else 'Toss-Up'
+
+        out.append(dict(
+            quarter=q_num,
+            label=label,
+            predictedWinner=dict(
+                side='home' if q_home_fav else 'away',
+                teamId=winner_team.get('TEAM_ID'),
+                name=winner_team.get('TEAM_NAME', ''),
+                tricode=winner_team.get('TEAM_ABBREVIATION', ''),
+            ),
+            homeEdgePct=q_home_pct,
+            awayEdgePct=q_away_pct,
+            marginEstimate=q_margin,
+            confidence=q_conf,
+            basis=basis,
+            homeSplit=h_q,
+            awaySplit=a_q,
+        ))
+    return out
+
+
 def compute_matchup_prediction(home_team,away_team,home_players,away_players):
     clamp=lambda x:max(-1.0,min(1.0,float(x)))
     f=lambda d,k,default=0.0:float(d.get(k) if d.get(k) is not None else default)
@@ -307,6 +394,7 @@ def compute_matchup_prediction(home_team,away_team,home_players,away_players):
         marginEstimate=margin,
         confidence=confidence,
         criteria=criteria,
+        quarters=compute_quarter_predictions(home_team,away_team,home_players,away_players),
         methodology=(
             '5-factor weighted model: Point Differential (30%), Win Rate Edge (25%), '
             'Shooting & Scoring (20%), Ball Control & Boards (15%), and Home Court + Top-5 Star Depth (10%). '
@@ -470,8 +558,12 @@ def matchup_preview(home_id,away_id,season=None,tip=None,now=None,refresh=False)
     now=now or datetime.now(timezone.utc)
     cache_key=matchup_cache_key(season,hid,aid,tip)
     if cache_key and not refresh:
+        def _has_quarters(payload):
+            qs = (payload or {}).get('prediction', {}).get('quarters')
+            return isinstance(qs, list) and len(qs) == 4
+
         entry=_MATCHUP_CACHE.get(cache_key)
-        if entry and entry['expires_at']>now:
+        if entry and entry['expires_at']>now and _has_quarters(entry.get('payload')):
             cached_payload=copy.deepcopy(entry['payload'])
             cached_payload['cached']=True
             if isinstance(cached_payload.get('availability'),dict):
@@ -481,7 +573,7 @@ def matchup_preview(home_id,away_id,season=None,tip=None,now=None,refresh=False)
             try:
                 import store
                 db_entry=store.read_matchup_cache(cache_key)
-                if db_entry and db_entry.get('payload'):
+                if db_entry and db_entry.get('payload') and _has_quarters(db_entry['payload']):
                     _MATCHUP_CACHE[cache_key]=dict(expires_at=db_entry['expires_at'],payload=copy.deepcopy(db_entry['payload']))
                     cached_payload=copy.deepcopy(db_entry['payload'])
                     cached_payload['cached']=True
@@ -822,6 +914,14 @@ def suggest_parlay(games, bans=None, now=None, refresh=False):
         )
         if g.get('predictedWinner'):
             item['predictedWinner'] = g['predictedWinner']
+        if isinstance(g.get('quarterWinners'), dict):
+            qmap = {}
+            for qk in ('Q1', 'Q2', 'Q3', 'Q4'):
+                qv = g['quarterWinners'].get(qk)
+                if isinstance(qv, str) and qv.strip():
+                    qmap[qk] = qv.strip().upper()[:6]
+            if qmap:
+                item['quarterWinners'] = qmap
         for side_key in ('awayPlayers', 'homePlayers'):
             if isinstance(g.get(side_key), list):
                 item[side_key] = [

@@ -489,6 +489,105 @@ def league_schedule(now=None, season=None, live_by_id=None):
     )
 
 
+_QUARTER_CACHE = {}
+
+
+def team_quarter_splits(now=None, days_back=16):
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    days = max(1, min(int(days_back or 16), 21))
+    cache_key = f'{now.date().isoformat()}:{days}'
+    cached = _QUARTER_CACHE.get(cache_key)
+    if cached and cached['expires_at'] > now:
+        return json.loads(json.dumps(cached['data']))
+
+    day_strs = [(now.date() - timedelta(days=offset)).strftime('%Y%m%d') for offset in range(0, days + 1)]
+
+    def fetch_day(dstr):
+        try:
+            return _get_json(f'{SITE_API}/site/v2/sports/basketball/nba/scoreboard?dates={dstr}')
+        except Exception:
+            return {}
+
+    events_by_id = {}
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for sb in pool.map(fetch_day, day_strs):
+                for ev in sb.get('events') or ():
+                    gid = str(ev.get('id') or '')
+                    if not gid or gid in events_by_id:
+                        continue
+                    comps = ev.get('competitions') or ()
+                    if not comps:
+                        continue
+                    st_type = (ev.get('status') or {}).get('type') or {}
+                    status_text = st_type.get('shortDetail') or st_type.get('description') or ''
+                    completed = bool(st_type.get('completed')) or ('final' in str(status_text).lower())
+                    if not completed:
+                        continue
+                    comp = comps[0]
+                    competitors = comp.get('competitors') or ()
+                    if len(competitors) != 2:
+                        continue
+                    c0_ls = competitors[0].get('linescores') or ()
+                    c1_ls = competitors[1].get('linescores') or ()
+                    if len(c0_ls) < 4 or len(c1_ls) < 4:
+                        continue
+                    events_by_id[gid] = (str(ev.get('date') or ''), competitors[0], competitors[1])
+    except Exception:
+        return {}
+
+    ordered = sorted(events_by_id.values(), key=lambda tup: tup[0], reverse=True)
+    buckets = {}
+
+    for _, c0, c1 in ordered:
+        t0 = nba_abbr((c0.get('team') or {}).get('abbreviation'))
+        t1 = nba_abbr((c1.get('team') or {}).get('abbreviation'))
+        if not t0 or not t1:
+            continue
+        ls0 = c0.get('linescores') or ()
+        ls1 = c1.get('linescores') or ()
+        scores0 = [_num(ls0[i].get('value', ls0[i].get('displayValue')), None) for i in range(4)]
+        scores1 = [_num(ls1[i].get('value', ls1[i].get('displayValue')), None) for i in range(4)]
+        if any(v is None for v in scores0) or any(v is None for v in scores1):
+            continue
+        for abbr, own, opp in ((t0, scores0, scores1), (t1, scores1, scores0)):
+            games = buckets.setdefault(abbr, [])
+            if len(games) < 7:
+                games.append((own, opp))
+
+    splits = {}
+    for abbr, games in buckets.items():
+        n = len(games)
+        if not n:
+            continue
+        team_q = {}
+        for i in range(4):
+            pf = sum(g[0][i] for g in games)
+            pa = sum(g[1][i] for g in games)
+            wins = sum(1 for g in games if g[0][i] > g[1][i])
+            losses = sum(1 for g in games if g[0][i] < g[1][i])
+            ties = n - wins - losses
+            team_q[f'Q{i + 1}'] = dict(
+                ptsFor=round(pf / n, 1),
+                ptsAgainst=round(pa / n, 1),
+                diff=round((pf - pa) / n, 1),
+                wins=wins,
+                losses=losses,
+                ties=ties,
+                games=n,
+                winRate=round((wins + 0.5 * ties) / n, 3),
+            )
+        splits[abbr] = team_q
+
+    _QUARTER_CACHE[cache_key] = dict(
+        expires_at=now + timedelta(minutes=30),
+        data=json.loads(json.dumps(splits)),
+    )
+    return splits
+
+
 def matchup_data(home_id, away_id, season=None):
     _, by_id = _static_teams()
     hid, aid = int(home_id), int(away_id)
@@ -498,20 +597,33 @@ def matchup_data(home_id, away_id, season=None):
     h_slug = espn_slug(h_info['abbreviation'])
     a_slug = espn_slug(a_info['abbreviation'])
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
+    def _safe_qsplits():
+        try:
+            return team_quarter_splits()
+        except Exception:
+            return {}
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_stand = pool.submit(_standings_by_abbr)
         f_h_sum = pool.submit(_team_stat_summary, h_slug)
         f_a_sum = pool.submit(_team_stat_summary, a_slug)
         f_h_ros = pool.submit(team_roster_stats, hid, season)
         f_a_ros = pool.submit(team_roster_stats, aid, season)
+        f_qsplits = pool.submit(_safe_qsplits)
         standings = f_stand.result()
         h_sum = f_h_sum.result()
         a_sum = f_a_sum.result()
         home_players = f_h_ros.result()
         away_players = f_a_ros.result()
+        qsplits = f_qsplits.result()
 
     home_team = _merge_team(h_info, standings.get(h_info['abbreviation'], {}), h_sum)
     away_team = _merge_team(a_info, standings.get(a_info['abbreviation'], {}), a_sum)
+    if isinstance(qsplits, dict):
+        if h_info['abbreviation'] in qsplits:
+            home_team['QUARTER_SPLITS'] = qsplits[h_info['abbreviation']]
+        if a_info['abbreviation'] in qsplits:
+            away_team['QUARTER_SPLITS'] = qsplits[a_info['abbreviation']]
     return home_team, away_team, home_players, away_players
 
 

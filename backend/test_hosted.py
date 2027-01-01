@@ -703,7 +703,13 @@ class Hosted(unittest.TestCase):
         })
         now = datetime(2026, 12, 28, 16, 0, tzinfo=timezone.utc)
         games = [
-            {'gameId': '1', 'away': 'CLE', 'home': 'BOS', 'tip': '2026-12-29T01:00:00Z'},
+            {
+                'gameId': '1',
+                'away': 'CLE',
+                'home': 'BOS',
+                'tip': '2026-12-29T01:00:00Z',
+                'quarterWinners': {'Q1': 'BOS', 'Q2': 'CLE', 'Q3': 'BOS', 'Q4': 'BOS'},
+            },
             {'gameId': '2', 'away': 'GSW', 'home': 'PHX', 'tip': '2026-12-29T02:00:00Z'},
         ]
         first = app.suggest_parlay(games, bans=['Banned Star'], now=now)
@@ -711,6 +717,11 @@ class Hosted(unittest.TestCase):
         self.assertEqual(req_body['tools'][0]['type'], 'deepseek_web_search')
         self.assertIn('December 28, 2026', req_body['system'])
         self.assertIn('2026-27', req_body['system'])
+        prompt_doc = json.loads(req_body['messages'][0]['content'])
+        self.assertEqual(
+            prompt_doc['games'][0]['quarterWinners'],
+            {'Q1': 'BOS', 'Q2': 'CLE', 'Q3': 'BOS', 'Q4': 'BOS'},
+        )
         self.assertEqual([leg['player'] for leg in first['legs']], ['Jayson Tatum', 'Stephen Curry'])
         self.assertFalse(first['cached'])
         self.assertEqual(first['citations'], ['https://www.nba.com/news/tonight'])
@@ -947,4 +958,179 @@ class Hosted(unittest.TestCase):
             r_default = self.client.post('/results', json={'dates': ['2026-12-29']})
         self.assertEqual(r_default.status_code, 200, r_default.text)
         self.assertNotIn('players', r_default.json()['results'][0])
+
+    def test_espn_team_quarter_splits_extracts_l7_linescores(self):
+        import espn
+        espn._QUARTER_CACHE.clear()
+        now = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+        call_count = 0
+
+        def fake_get(url, timeout=10):
+            nonlocal call_count
+            call_count += 1
+            if 'dates=20261231' in url:
+                return {
+                    'events': [
+                        {
+                            'id': '5001',
+                            'date': '2027-01-01T01:00Z',
+                            'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                            'competitions': [{
+                                'competitors': [
+                                    {
+                                        'homeAway': 'away',
+                                        'team': {'abbreviation': 'NY'},
+                                        'linescores': [
+                                            {'value': 30.0},
+                                            {'value': 25.0},
+                                            {'value': 28.0},
+                                            {'value': 22.0},
+                                            {'value': 11.0},  # OT must be ignored
+                                        ],
+                                    },
+                                    {
+                                        'homeAway': 'home',
+                                        'team': {'abbreviation': 'GS'},
+                                        'linescores': [
+                                            {'value': 24.0},
+                                            {'value': 25.0},
+                                            {'value': 30.0},
+                                            {'value': 26.0},
+                                            {'value': 14.0},  # OT must be ignored
+                                        ],
+                                    },
+                                ]
+                            }],
+                        },
+                        {
+                            'id': '5002',
+                            'date': '2027-01-01T02:00Z',
+                            'status': {'type': {'completed': False, 'shortDetail': 'Q2 5:00'}},
+                            'competitions': [{
+                                'competitors': [
+                                    {'homeAway': 'away', 'team': {'abbreviation': 'NY'}, 'linescores': [{'value': 40.0}] * 4},
+                                    {'homeAway': 'home', 'team': {'abbreviation': 'GS'}, 'linescores': [{'value': 10.0}] * 4},
+                                ]
+                            }],
+                        },
+                    ]
+                }
+            if 'dates=20261230' in url:
+                # Duplicate event id 5001 must be deduplicated
+                return {
+                    'events': [{
+                        'id': '5001',
+                        'date': '2027-01-01T01:00Z',
+                        'status': {'type': {'completed': True, 'shortDetail': 'Final'}},
+                        'competitions': [{
+                            'competitors': [
+                                {'homeAway': 'away', 'team': {'abbreviation': 'NY'}, 'linescores': [{'value': 30.0}, {'value': 25.0}, {'value': 28.0}, {'value': 22.0}]},
+                                {'homeAway': 'home', 'team': {'abbreviation': 'GS'}, 'linescores': [{'value': 24.0}, {'value': 25.0}, {'value': 30.0}, {'value': 26.0}]},
+                            ]
+                        }],
+                    }]
+                }
+            return {'events': []}
+
+        with patch('espn._get_json', side_effect=fake_get):
+            splits = espn.team_quarter_splits(now=now, days_back=4)
+        self.assertIn('NYK', splits)
+        self.assertIn('GSW', splits)
+        self.assertNotIn('NY', splits)
+        self.assertNotIn('GS', splits)
+        nyk = splits['NYK']
+        self.assertEqual(set(nyk.keys()), {'Q1', 'Q2', 'Q3', 'Q4'})
+        self.assertEqual(nyk['Q1'], dict(ptsFor=30.0, ptsAgainst=24.0, diff=6.0, wins=1, losses=0, ties=0, games=1, winRate=1.0))
+        self.assertEqual(nyk['Q2'], dict(ptsFor=25.0, ptsAgainst=25.0, diff=0.0, wins=0, losses=0, ties=1, games=1, winRate=0.5))
+        self.assertEqual(nyk['Q3'], dict(ptsFor=28.0, ptsAgainst=30.0, diff=-2.0, wins=0, losses=1, ties=0, games=1, winRate=0.0))
+        self.assertEqual(nyk['Q4'], dict(ptsFor=22.0, ptsAgainst=26.0, diff=-4.0, wins=0, losses=1, ties=0, games=1, winRate=0.0))
+        self.assertEqual(splits['GSW']['Q1']['diff'], -6.0)
+        self.assertEqual(splits['GSW']['Q4']['wins'], 1)
+
+        first_calls = call_count
+        with patch('espn._get_json', side_effect=fake_get):
+            cached = espn.team_quarter_splits(now=now, days_back=4)
+        self.assertEqual(call_count, first_calls)
+        self.assertEqual(cached['NYK']['Q1']['diff'], 6.0)
+
+    def test_matchup_prediction_includes_quarter_winners_and_blends_splits(self):
+        app._MATCHUP_CACHE.clear()
+        home_t = {
+            'TEAM_ID': 1, 'TEAM_NAME': 'Boston Celtics', 'TEAM_ABBREVIATION': 'BOS',
+            'GP': 28, 'W': 16, 'L': 12, 'W_PCT': 0.571, 'PTS': 114.0,
+            'REB': 43.0, 'AST': 25.0, 'TOV': 13.0, 'FG_PCT': 0.465, 'FG3_PCT': 0.365, 'PLUS_MINUS': 1.5,
+        }
+        away_t = {
+            'TEAM_ID': 2, 'TEAM_NAME': 'Miami Heat', 'TEAM_ABBREVIATION': 'MIA',
+            'GP': 28, 'W': 15, 'L': 13, 'W_PCT': 0.536, 'PTS': 113.0,
+            'REB': 43.5, 'AST': 25.5, 'TOV': 13.0, 'FG_PCT': 0.462, 'FG3_PCT': 0.362, 'PLUS_MINUS': 1.0,
+        }
+        # Home has stronger starters (#1-5); Away has much stronger bench (#6-10)
+        home_p = [{'PLAYER_ID': i, 'PLAYER_NAME': f'H{i}', 'TEAM_ID': 1, 'PTS': p} for i, p in enumerate([26, 22, 18, 14, 12, 5, 4, 4, 3, 2], 1)]
+        away_p = [{'PLAYER_ID': 20 + i, 'PLAYER_NAME': f'A{i}', 'TEAM_ID': 2, 'PTS': p} for i, p in enumerate([21, 18, 15, 11, 10, 13, 12, 11, 10, 9], 1)]
+
+        pred = app.compute_matchup_prediction(home_t, away_t, home_p, away_p)
+        quarters = pred['quarters']
+        self.assertEqual(len(quarters), 4)
+        for idx, q in enumerate(quarters, 1):
+            self.assertEqual(q['quarter'], idx)
+            self.assertEqual(q['label'], f'Q{idx}')
+            self.assertIn(q['predictedWinner']['side'], ('home', 'away'))
+            self.assertIn(q['predictedWinner']['tricode'], ('BOS', 'MIA'))
+            self.assertGreaterEqual(q['homeEdgePct'], 20)
+            self.assertLessEqual(q['homeEdgePct'], 80)
+            self.assertEqual(q['homeEdgePct'] + q['awayEdgePct'], 100)
+            self.assertIn(q['confidence'], ('Strong Lean', 'Moderate Lean', 'Toss-Up'))
+            self.assertTrue(q['basis'])
+        # Bench advantage should push Q2 meaningfully more toward away than Q1
+        self.assertLess(quarters[1]['homeEdgePct'], quarters[0]['homeEdgePct'])
+
+        # Blend real L7 quarter splits where MIA dominates Q1 while BOS dominates Q3/Q4
+        home_split_t = {
+            **home_t,
+            'QUARTER_SPLITS': {
+                'Q1': dict(ptsFor=25.0, ptsAgainst=29.0, diff=-4.0, wins=2, losses=5, ties=0, games=7, winRate=0.286),
+                'Q2': dict(ptsFor=28.0, ptsAgainst=28.0, diff=0.0, wins=3, losses=3, ties=1, games=7, winRate=0.5),
+                'Q3': dict(ptsFor=32.0, ptsAgainst=25.0, diff=7.0, wins=6, losses=1, ties=0, games=7, winRate=0.857),
+                'Q4': dict(ptsFor=30.0, ptsAgainst=24.0, diff=6.0, wins=6, losses=1, ties=0, games=7, winRate=0.857),
+            },
+        }
+        away_split_t = {
+            **away_t,
+            'QUARTER_SPLITS': {
+                'Q1': dict(ptsFor=33.0, ptsAgainst=25.0, diff=8.0, wins=6, losses=1, ties=0, games=7, winRate=0.857),
+                'Q2': dict(ptsFor=28.0, ptsAgainst=28.0, diff=0.0, wins=3, losses=3, ties=1, games=7, winRate=0.5),
+                'Q3': dict(ptsFor=25.0, ptsAgainst=31.0, diff=-6.0, wins=1, losses=6, ties=0, games=7, winRate=0.143),
+                'Q4': dict(ptsFor=24.0, ptsAgainst=29.0, diff=-5.0, wins=1, losses=6, ties=0, games=7, winRate=0.143),
+            },
+        }
+        blended = app.compute_matchup_prediction(home_split_t, away_split_t, home_p, away_p)
+        bq = blended['quarters']
+        self.assertEqual(bq[0]['predictedWinner']['tricode'], 'MIA')
+        self.assertIn('L7 Q1', bq[0]['basis'])
+        self.assertEqual(bq[2]['predictedWinner']['tricode'], 'BOS')
+        self.assertEqual(bq[3]['predictedWinner']['tricode'], 'BOS')
+
+        # Legacy cached entry without prediction.quarters must be treated as cache miss
+        now = datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+        tip = '2027-01-02T00:00:00Z'
+        ckey = app.matchup_cache_key('2026-27', 1, 2, tip)
+        app._MATCHUP_CACHE[ckey] = dict(
+            expires_at=now + timedelta(hours=2),
+            payload=dict(
+                availability=None,
+                season='2026-27',
+                home=dict(team=home_t, players=home_p),
+                away=dict(team=away_t, players=away_p),
+                prediction=dict(predictedWinner=dict(tricode='BOS')),
+                cached=False,
+            ),
+        )
+        with patch('app._prefer_espn', return_value=True), \
+             patch('app.espn.matchup_data', return_value=(home_split_t, away_split_t, home_p, away_p)) as md, \
+             patch('app.availability_prediction', side_effect=lambda h, a, hp, ap, t, n: (app.compute_matchup_prediction(h, a, hp, ap), None)):
+            refreshed = app.matchup_preview(1, 2, '2026-27', tip=tip, now=now)
+        md.assert_called_once()
+        self.assertFalse(refreshed['cached'])
+        self.assertEqual(len(refreshed['prediction']['quarters']), 4)
 

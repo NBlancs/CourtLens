@@ -85,7 +85,15 @@ function pruneBoardCache(cache, now = Date.now()) {
 function uncachedBoardGames(games, cache) {
   return (games || []).filter((g) => {
     const entry = cache?.[boardCacheKey(g)];
-    return !(entry && entry.status === "ready" && entry.data);
+    if (!(entry && entry.status === "ready" && entry.data)) return true;
+    if (
+      entry.data.prediction &&
+      (!Array.isArray(entry.data.prediction.quarters) ||
+        entry.data.prediction.quarters.length !== 4)
+    ) {
+      return true;
+    }
+    return false;
   });
 }
 function availabilityAlerts(matchup) {
@@ -194,6 +202,112 @@ function parlaySlateKey(games, bans = []) {
     .join("|");
   return `${gameIds}#${banIds}`;
 }
+function quarterProjections(matchup) {
+  const raw = matchup?.prediction?.quarters;
+  if (!Array.isArray(raw) || raw.length !== 4) return [];
+  return raw.map((q, idx) => {
+    const homeEdgePct = Number(q?.homeEdgePct) || 50;
+    const awayEdgePct = Number(q?.awayEdgePct) || 100 - homeEdgePct;
+    const winner = q?.predictedWinner || {};
+    const winnerEdgePct = winner.side === "home" ? homeEdgePct : awayEdgePct;
+    return {
+      quarter: Number(q?.quarter) || idx + 1,
+      label: q?.label || `Q${idx + 1}`,
+      predictedWinner: winner,
+      homeEdgePct,
+      awayEdgePct,
+      winnerEdgePct,
+      marginEstimate:
+        typeof q?.marginEstimate === "number" ? q.marginEstimate : 0,
+      confidence: q?.confidence || "Toss-Up",
+      basis: q?.basis || "",
+      homeSplit: q?.homeSplit || null,
+      awaySplit: q?.awaySplit || null,
+    };
+  });
+}
+
+function buildQuarterParlay(games, forecasts = {}, limit = 3) {
+  const list = Array.isArray(games) ? games : [];
+  const totalGames = list.length;
+  const seenMatchups = new Set();
+  const candidates = [];
+  let readyGames = 0;
+
+  for (const g of list) {
+    if (!g) continue;
+    const away = String(g?.away?.tricode || "").trim().toUpperCase();
+    const home = String(g?.home?.tricode || "").trim().toUpperCase();
+    const mKey = [away, home].sort().join("@");
+    if (!away || !home || seenMatchups.has(mKey)) continue;
+    const k = g.gameId || `${away}@${home}`;
+    const entry = forecasts?.[k];
+    if (entry?.status !== "ready" || !entry?.data) continue;
+    const quarters = quarterProjections(entry.data);
+    if (quarters.length !== 4) continue;
+    seenMatchups.add(mKey);
+    readyGames += 1;
+
+    const best = quarters
+      .slice()
+      .sort(
+        (a, b) =>
+          b.winnerEdgePct - a.winnerEdgePct ||
+          Math.abs(b.marginEstimate) - Math.abs(a.marginEstimate) ||
+          a.quarter - b.quarter,
+      )[0];
+    const pred = entry.data.prediction || {};
+    const fullGameWinner = pred?.predictedWinner?.tricode || "";
+    const fullGamePct =
+      pred?.predictedWinner?.side === "home"
+        ? pred?.homeEdgePct
+        : pred?.awayEdgePct;
+
+    candidates.push({
+      gameId: k,
+      away,
+      home,
+      tipUtc: g.tipUtc || "",
+      fullGameWinner,
+      fullGamePct,
+      quarter: best.quarter,
+      label: best.label,
+      winner: best.predictedWinner,
+      edgePct: best.winnerEdgePct,
+      marginEstimate: best.marginEstimate,
+      confidence: best.confidence,
+      basis: best.basis,
+    });
+  }
+
+  candidates.sort(
+    (a, b) =>
+      b.edgePct - a.edgePct ||
+      Math.abs(b.marginEstimate) - Math.abs(a.marginEstimate) ||
+      a.quarter - b.quarter,
+  );
+
+  if (readyGames < 2) {
+    return {
+      summary: readyGames
+        ? "Waiting for at least 2 game projections to build a quarter parlay."
+        : "Loading upcoming game projections for quarter winner leans…",
+      legs: [],
+      readyGames,
+      totalGames,
+    };
+  }
+
+  const maxLegs = Math.min(Math.max(limit || 3, 2), 3);
+  return {
+    summary:
+      "Top quarter winner leans across distinct upcoming games from L7 quarter splits and active rotation depth.",
+    legs: candidates.slice(0, maxLegs),
+    readyGames,
+    totalGames,
+  };
+}
+
 function buildParlayGamesPayload(games, forecasts = {}) {
   const compactPlayer = (p) => ({
     name: p.PLAYER_NAME,
@@ -211,6 +325,13 @@ function buildParlayGamesPayload(games, forecasts = {}) {
       g?.gameId ||
       `${g?.away?.tricode || "AWAY"}@${g?.home?.tricode || "HOME"}`;
     const data = forecasts?.[k]?.data;
+    const quarters = quarterProjections(data);
+    const quarterWinners =
+      quarters.length === 4
+        ? Object.fromEntries(
+            quarters.map((q) => [q.label, q.predictedWinner?.tricode || ""]),
+          )
+        : null;
     return {
       gameId: g.gameId || k,
       away: g.away?.tricode || "",
@@ -220,6 +341,7 @@ function buildParlayGamesPayload(games, forecasts = {}) {
       ...(data?.prediction?.predictedWinner?.tricode
         ? { predictedWinner: data.prediction.predictedWinner.tricode }
         : {}),
+      ...(quarterWinners ? { quarterWinners } : {}),
       awayPlayers: (data?.away?.players || [])
         .filter((p) => p && p.availability !== "Out")
         .slice(0, 6)
@@ -897,6 +1019,8 @@ module.exports = {
   tabDirection,
   gameDraftPrefill,
   parlaySlateKey,
+  quarterProjections,
+  buildQuarterParlay,
   buildParlayGamesPayload,
   formatChatTime,
   recordPrediction,
