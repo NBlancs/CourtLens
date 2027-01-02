@@ -6,7 +6,7 @@ if (projectId && !cert)
 module.exports = {
   name: "CourtLens",
   slug: "courtlens",
-  version: "2.6.1",
+  version: "2.7.0",
   orientation: "portrait",
   userInterfaceStyle: "dark",
   backgroundColor: colors.canvas,
@@ -46,7 +46,7 @@ module.exports = {
   ],
   android: {
     package: "com.courtlens.mobile",
-    versionCode: 17,
+    versionCode: 18,
     adaptiveIcon: {
       foregroundImage: "./assets/courtlens-adaptive.png",
       monochromeImage: "./assets/courtlens-adaptive.png",
